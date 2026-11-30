@@ -1,8 +1,8 @@
 {
-  "version": "0.6.1",
-  "published": "2026-11-27",
-  "notes": "0.6.1：一批稳定性修复。包安装的备份逻辑不再可能在目录被占用时丢文件；托盘菜单快照损坏不再冻结界面；「编译为 EXE」失败时旧产物不再消失；脚本下载窗的包模式脚本装完后正确显示「已下载」；多实例的 MCP 校验/预览不再互相串台；提权重启更稳。脚本列表换新视觉：列头浅灰是唯一的灰色横带，分组头白底、组名加粗，组界线挂在每个分组头上方，列头与首个分组之间的间隙取消；顺带根治了选项里「管理员权限」勾选框悬停时文字重影。",
-  "notes_en": "0.6.1: A batch of stability fixes. Package-install backup no longer risks losing files when a directory is locked; a damaged tray-menu snapshot no longer freezes the UI; a failed 'compile to EXE' no longer leaves the destination empty; the script downloader now shows 'installed' for package-mode scripts right after install; concurrent MCP instances no longer cross-validate or cross-run each other's editor content; the elevated relaunch is race-free. The script list gets a new look: the column header is the only grey band, group headers are white with bold names, a group boundary line sits above each group header, and the old gap under the header is gone. Also fixes the ghosting text on the 'Administrator' checkbox hover in Options.",
-  "url_gitee": "https://gitee.com/qiuzongman/AHKDeck/releases/download/0.6.1/AHKDeck_0.6.1.zip",
-  "url_github": "https://github.com/zongmanqiu/AHKDeck/releases/download/0.6.1/AHKDeck_0.6.1.zip"
+  "version": "0.7.0",
+  "published": "2026-11-30",
+  "notes": "0.7.0：里程碑——宿主新增 3 个只读 MCP 情报工具，AI 能自查运行环境。新增 check_input_target（诊断 UIPI 静默拦截：前台窗口进程与提权状态）、list_runs（运行历史回查，每次运行一条、关窗不丢）、session_status（长驻脚本的存活与 CPU/内存/句柄，纯只读探针）。安全：/Validate 加载期会执行 #DllLoad 的 DllMain，现在写入临时脚本前先做 include/DllLoad 预检，挡住无沙箱代码执行。编辑器新增官方函数签名浮窗（复用随包 help-index.json）。子进程命令行加 /force，AI 运行的副本不再顶掉用户同名脚本。另含一批稳定性与防御修复：脚本文本读取加 64 MiB 上限、原子写临时名带进程号防多实例抢占。文档同步 DPI 字号换算 / 1px 线宽 / 控件灰底 / Edit 高度限制等 UI 限制，并补回调白名单纪律。",
+  "notes_en": "0.7.0: Milestone - three new read-only MCP intelligence tools let the AI inspect its own environment. check_input_target diagnoses UIPI silent input drops (foreground process + elevation); list_runs looks up run history (one record per run, survives window close); session_status reports liveness and CPU/memory/handles of resident scripts via a read-only probe. Security: --validate executes a DllMain via #DllLoad during script loading, so temp scripts are now preflighted for include/DllLoad before the kernel sees them, blocking unsandboxed code execution. The editor gains an official-function signature hover (reusing the shipped help-index.json). Child processes now pass /force so AI-launched copies no longer replace a user's same-named script. Also a batch of robustness fixes: a 64 MiB cap on script reads and pid-tagged atomic-write temp names to avoid multi-instance collisions. Docs synced with DPI font/1px-line/control-grey/Edit-height UI limits, plus an explicit callback allowlist rule.",
+  "url_gitee": "https://gitee.com/qiuzongman/AHKDeck/releases/download/0.7.0/AHKDeck_0.7.0.zip",
+  "url_github": "https://github.com/zongmanqiu/AHKDeck/releases/download/0.7.0/AHKDeck_0.7.0.zip"
 }

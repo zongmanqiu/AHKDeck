@@ -12,7 +12,7 @@ if(CMAKE_GENERATOR MATCHES "Makefiles")
     set(CMAKE_DEPENDS_USE_COMPILER FALSE)
 endif()
 
-project(AHKDeck VERSION 0.6.1 LANGUAGES C CXX RC)
+project(AHKDeck VERSION 0.7.0 LANGUAGES C CXX RC)
 
 # Static CRT (/MT): the shipped exe must run with ZERO VC++ redistributable
 # dependencies ("单 exe 即装即用"). CMP0091 NEW lets CMAKE_MSVC_RUNTIME_LIBRARY
@@ -69,10 +69,15 @@ add_library(core STATIC
     core/Version.cpp
     core/AppPaths.cpp
     core/TextFile.cpp
+    core/HelpIndex.cpp
+    core/LaunchPolicy.cpp
+    core/RunHistory.cpp
+    core/ProcProbe.cpp
     core/Settings.cpp
     core/Hotkeys.cpp
     core/Json.cpp
     core/AiPolicy.cpp
+    core/ValidatePreflight.cpp
     core/Updater.cpp
     core/ScriptCatalog.cpp
     core/ScriptGroups.cpp
@@ -318,6 +323,62 @@ add_test(NAME textfile COMMAND test_textfile)
 set_tests_properties(textfile PROPERTIES
     WORKING_DIRECTORY "${AHKDECK_TEXTFILE_DIR}")
 
+# m243/obj02-F1: the official-signature index (pure logic).
+add_executable(test_helpindex
+    test/test_helpindex.cpp
+)
+target_link_libraries(test_helpindex PRIVATE core)
+if(MSVC)
+    target_compile_options(test_helpindex PRIVATE /W4 /WX)
+endif()
+set_target_properties(test_helpindex PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${AHKDECK_TEMP_BIN}"
+    RUNTIME_OUTPUT_DIRECTORY_DEBUG "${AHKDECK_TEMP_BIN}"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${AHKDECK_TEMP_BIN}")
+add_test(NAME helpindex COMMAND test_helpindex)
+
+# m243/obj08: launch-policy pure logic (/force, job flags, UI restrictions).
+add_executable(test_launchpolicy
+    test/test_launchpolicy.cpp
+)
+target_link_libraries(test_launchpolicy PRIVATE core)
+if(MSVC)
+    target_compile_options(test_launchpolicy PRIVATE /W4 /WX)
+endif()
+set_target_properties(test_launchpolicy PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${AHKDECK_TEMP_BIN}"
+    RUNTIME_OUTPUT_DIRECTORY_DEBUG "${AHKDECK_TEMP_BIN}"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${AHKDECK_TEMP_BIN}")
+add_test(NAME launchpolicy COMMAND test_launchpolicy)
+
+# m244/direction B: run-history receipts (pure Json + Win32 file IO).
+add_executable(test_runhistory
+    test/test_runhistory.cpp
+)
+target_link_libraries(test_runhistory PRIVATE core)
+if(MSVC)
+    target_compile_options(test_runhistory PRIVATE /W4 /WX)
+endif()
+set_target_properties(test_runhistory PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${AHKDECK_TEMP_BIN}"
+    RUNTIME_OUTPUT_DIRECTORY_DEBUG "${AHKDECK_TEMP_BIN}"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${AHKDECK_TEMP_BIN}")
+add_test(NAME runhistory COMMAND test_runhistory)
+
+# m244/direction A: stateless process probe (read-only Win32 measurement).
+add_executable(test_procprobe
+    test/test_procprobe.cpp
+)
+target_link_libraries(test_procprobe PRIVATE core)
+if(MSVC)
+    target_compile_options(test_procprobe PRIVATE /W4 /WX)
+endif()
+set_target_properties(test_procprobe PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${AHKDECK_TEMP_BIN}"
+    RUNTIME_OUTPUT_DIRECTORY_DEBUG "${AHKDECK_TEMP_BIN}"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${AHKDECK_TEMP_BIN}")
+add_test(NAME procprobe COMMAND test_procprobe)
+
 # m017: window geometry persistence (hand-editable ui.ini).
 set(AHKDECK_SETTINGS_DIR "${CMAKE_SOURCE_DIR}/../.temp/settings_gate")
 file(MAKE_DIRECTORY "${AHKDECK_SETTINGS_DIR}")
@@ -419,6 +480,24 @@ set_target_properties(test_aipolicy PROPERTIES
 add_test(NAME aipolicy COMMAND test_aipolicy)
 set_tests_properties(aipolicy PROPERTIES
     WORKING_DIRECTORY "${AHKDECK_POLICY_DIR}")
+
+# m243/A1: the --validate preflight gate (pure string logic + AiPolicy).
+set(AHKDECK_PREFLIGHT_DIR "${CMAKE_SOURCE_DIR}/../.temp/preflight_gate")
+file(MAKE_DIRECTORY "${AHKDECK_PREFLIGHT_DIR}")
+add_executable(test_validatepreflight
+    test/test_validatepreflight.cpp
+)
+target_link_libraries(test_validatepreflight PRIVATE core)
+if(MSVC)
+    target_compile_options(test_validatepreflight PRIVATE /W4 /WX)
+endif()
+set_target_properties(test_validatepreflight PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${AHKDECK_TEMP_BIN}"
+    RUNTIME_OUTPUT_DIRECTORY_DEBUG "${AHKDECK_TEMP_BIN}"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${AHKDECK_TEMP_BIN}")
+add_test(NAME validatepreflight COMMAND test_validatepreflight)
+set_tests_properties(validatepreflight PROPERTIES
+    WORKING_DIRECTORY "${AHKDECK_PREFLIGHT_DIR}")
 
 # m151: the ==UserScript== block parser behind the row menu's 信息 window.
 add_executable(test_scriptheader

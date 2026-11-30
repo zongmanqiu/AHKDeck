@@ -18,5 +18,10 @@
 | `AppPaths.{h,cpp}` | m177 运行期产物的唯一路径真源：`temp\` 及其 `logs\` / `backups\` / `work\` / `deleted\` 四个子目录（`TempDirUnder()` 逐级建目录，展示用 `AppTempRelative()` 给正斜杠相对路径）。**新增临时产物只能走这里**，别再往 exe 旁边另起一级目录 |
 | `Housekeeping.{h,cpp}` | 启动清理（m109/m177）：`settings.json` 的 `housekeeping.max_age_days`（默认 30，`0`＝关闭，界面档位 7/30/180）驱动**整个 `temp\` 根**的按时间清理；递归删文件后删空目录，不跟目录联接，占用中的文件只记数。删空子目录由调用方 `EnsureAppTempLayout()` 补回 |
 | `ExeCompiler.{h,cpp}` | m172 脚本编译为 EXE。**m188 起不调用 Ahk2Exe**：复制唯一内核 `AutoHotkey64.exe`（m192 P4 起不再有 `tools\` 底座，运行与编译共用同一个 PE），在同一个 `BeginUpdateResource` 句柄里依次写脚本（`RT_RCDATA` 序数 1）、图标（复用底座图组 id，只换帧）、版本（自拼 `VS_VERSIONINFO`）；编译期校验 spawn `AHKDeck.exe --validate`，失败时把内核诊断原文回传。覆盖契约＝先 `AHKDeck.exe --validate` 通过再把旧目标改名 `.old`（同下载器），`backedUp` 只报本轮事实；底座缺失 fail-closed 报「请用完整安装包」。无 FLTK、无窗口 API，阻塞式——由调用方放 worker 线程 |
+| `ValidatePreflight.{h,cpp}` | m243/A1：`--validate` 加载期副作用预检。出货 2.0.31 的 `#DllLoad` 在加载时真调 `LoadLibrary`+PIN（早于 validate 提前退出），故 validate_editor 写临时脚本前先扫描：拦非空 `#DllLoad`、越界 `#Include`（经 `AiPolicy::ResolveIncludeTarget` 判白名单）、求不出的 `%变量%`。纯字符串逻辑，可单测 |
+| `HelpIndex.{h,cpp}` | m243/F1：从随包 `docs/help-index.json` 建 `name→syntax` 索引（精确、大小写不敏感、`StrPut` 指针稳定供 FLTK tooltip）。编辑器签名浮窗与 MCP lookup_help 共用这一份单一真源 |
+| `LaunchPolicy.{h,cpp}` | m243/F3：`BuildRunCommandLine` 把 `/force` 作为内核开关放在脚本 filespec 之前（AHK 硬约束），脚本参数留在其后（进 A_Args）；`HasForceSwitchBeforeScript` 供门禁判定开关落点。防 AI 副本顶掉用户同名脚本 |
+| `RunHistory.{h,cpp}` | m244/B：运行历史。`AppendRun` 每次 run 写一条 `run-<ts>-<session>.jsonl` 到 `temp\logs`（每运行一文件，复用 Housekeeping 按 mtime 清理——单一追加文件 mtime 永远「现在」会无限增长）；`ListRuns` 倒序读回、坏文件跳过。字段 ts/trigger/script/verdict/session/durationMs/rc/finished/fatal/logPath |
+| `ProcProbe.{h,cpp}` | m244/A：`session_status` 的无状态进程采样。`ProbeProcess` 只读 Win32（GetProcessTimes 累计 CPU 秒 / GetProcessMemoryInfo 工作集 / GetProcessHandleCount），刻意不碰有状态的 `ResourceSampler`（避免 MCP 线程竞态）、无 sleep；`FormatProcProbe`/`ProbeFormatBytes` 纯格式可单测 |
 
 依赖方向见 [.main/目录结构说明.md](../目录结构说明.md)：`core ← engine ← ui`，反向 include 一律不许。

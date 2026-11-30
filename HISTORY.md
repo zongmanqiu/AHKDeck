@@ -5,6 +5,40 @@
 
 ---
 
+## 0.7.0（2026-11-30）
+
+**里程碑：新增 3 个只读 MCP 情报工具（AI 可自查运行环境）**
+
+按开发指南 §5「新 MCP 工具 = 第二位」裁定，PATCH 归零。工具数 20→23。
+
+- `check_input_target`：只读返回当前前台窗口的进程/路径与「前台、自身两个进程是否提权」。用来解释「热键或输入在管理员程序里没反应」——前台提权而自身未提权时 Win32 UIPI 会静默丢弃本进程发的键盘输入，SendInput 返回值不可信，只能自查。
+- `list_runs`：运行历史回查。每次 run_editor/run_script 落一条 JSONL（ts/trigger/script/verdict/rc/durationMs/logPath），关窗不丢。采用「每次一文件」而非单一追加文件——后者 mtime 永远是「现在」，Housekeeping 按 mtime 清理时永不回收、会无限增长。
+- `session_status`：长驻脚本的存活与资源占用（pid/state/rc、累计 CPU 秒、工作集内存、句柄数、WM_NULL 判活），独立无状态 Win32 采样，只读、不发输入。
+
+**安全：/Validate 加载期副作用的预检闸门**
+
+- 源码实证：出货 2.0.31 的 `#DllLoad` 在脚本**加载阶段**就 `LoadLibrary` + `GET_MODULE_HANDLE_EX_FLAG_PIN`（早于 validate 的提前退出），即无沙箱执行任意 DllMain——比「读文件泄露」严重。validate_editor 写临时脚本前先扫描并拦截非空 `#DllLoad`、越界 `#Include`、求不出的 `%变量%`。官方脚本仓库禁 `#Include`，零误拒。
+
+**编辑器与运行**
+
+- 编辑器新增官方函数签名浮窗：光标停在函数名上弹 syntax，复用随包 help-index.json 单一真源，与 MCP lookup_help 同源（另有自定义函数签名因数据源 8 处缺陷不采纳）。
+- 子进程命令行加 `/force`（2.0 官方开关，须在脚本路径前）——AI 拉起的副本不再顶掉用户手动运行的同名脚本。
+- 脚本文本读取加 64 MiB 上限，挡住误读大文件导致的无界内存增长。
+- 原子写临时文件名带进程号：`--mcp-stdio` 是完整 deck 且跳过单实例锁，两个实例可同时写 settings.json，固定 `<path>.tmp` 会互相踩。
+
+**文档与门禁**
+
+- UI 规范补/kg 坐实四条 Win32 硬限制：DPI 字号换算公式（lfHeight=-MulDiv(pt,DPI,72)，125% 下 s10 字面高 17px）、1px 线在 150% 变 2px、Static 只写 c 不写 Background 得 COLOR_BTNFACE 灰底、Edit 高度 >1.5 行自动变多行。
+- UI 踩坑新增 K52（Edit 高度即语义）、K53（输入框灰字占位 EM_SETCUEBANNER 配方 + 禁读回）。
+- 开发指南 §4 补「脚本/AI 回调宿主须显式列方法白名单、禁止按字符串名反射」（Flow.Launcher V1 反射大开口反面教材）；脚本仓库真源同步一份，消除双副本漂移。
+- 门禁 24→29（新增 validatepreflight/helpindex/launchpolicy/runhistory/procprobe 五组测试），29/29 全绿、0 跳过。
+
+**发版前收口（m247 快照对比审查，报告见 .plan/m247_0.7.0发版前快照对比审查报告.md）**
+
+- `session_status` 改为只对运行中会话采样进程读数：已结束会话的 pid 可能已被无关进程复用，原实现会把别人的 CPU/内存读数挂到该会话名下；现在已结束会话只报 state/rc/fatal。
+- 删除 ProcProbe 从未填充、从未输出的 `threadCount` 死字段。
+- 编辑器签名浮窗改为「光标移动时」才查表，且只取光标前后 512 字节局部窗口交给取词函数——不再在每次鼠标移动时全量拷贝整个编辑区（上限 1 MiB）。
+
 ## 0.6.1（2026-11-27）
 
 **修复：全仓源码审查抓出的失败路径缺陷**

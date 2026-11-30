@@ -350,6 +350,10 @@ void ServeStdio(Toolbox &aToolbox, const std::atomic<bool> &aRunning,
 				"查不到就以官方文档为准。"
 				"凭记忆写 API 会写出语法合法但语义错的代码（参数位置颠倒、选项名拼错、"
 				"把格式串当初始值），validate_editor 与 run_editor 都拦不住这类问题。"
+				"8) 排查环境用三个只读工具：热键/输入在管理员程序里没反应先 check_input_target 看"
+				"前台与自身提权状态（UIPI 会静默丢弃输入、SendInput 返回值不可信）；"
+				"想回查上次某脚本的退出码与输出位置用 list_runs；长驻脚本是否还活着、"
+				"吃了多少资源用 session_status。三者只读、不发送输入。"
 				"工具输出只给脚本 id 与文件名，不含本机绝对路径。"));
 			WriteErrorLog(aLog, "mcp: initialize from protocolVersion=" + requested + "\n");
 			WriteFrame(ResultFrame(id, std::move(result)));

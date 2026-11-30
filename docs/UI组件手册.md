@@ -31,6 +31,11 @@
    「事后补一刀」的清理必须放进**同一个同步块**、排在所有触发重算的动作之后。
 6. **擦背景 = 闪**：一切重画调用（`InvalidateRect` 第三参、`RedrawWindow` 的 `RDW_ERASE`）
    都不要擦背景（K44、K47、K50）。列表类再加 `LVS_EX_DOUBLEBUFFER`。
+7. **只写 `c` 不写 `Background` = 系统灰底**：Text/Static 色块若只给了 `c<颜色>`（文字色）
+   而没给 `Background<颜色>`，底色不是透明也不是父窗口色，而是 `COLOR_BTNFACE`（经典灰
+   `#F0F0F0`）。上游源码坐实：只有文字色时 `WM_CTLCOLORSTATIC` 返回 `GetSysColorBrush(COLOR_BTNFACE)`
+   （`script_gui.cpp:9004-9008`）。**所以每个色块必须 `Background`+`c` 一起写**——这不是风格
+   偏好，是 Win32 的默认行为。checkbox/radio 更极端：根本不支持 `BackgroundTrans`，必须显式给底色。
 
 **验证刷新类问题的唯一方法**：真机截图逐像素读（方法见 [`脚本开发流程.md`](脚本开发流程.md) §6），
 不要靠肉眼和「代码看起来对」。
@@ -329,6 +334,22 @@ SetEditRect(hwnd, left, top, right, bottom) {
   去掉，`-Wrap` 加回 `ES_AUTOHSCROLL`；实测样式 `0x500100C4`，回车不插换行、长路径单行横滚。
 - `top=2` **只对 `s10` + h26 实测有效**（墨迹中心 57.0 / 框与按钮中心 56.5，上下留白 8/7）。
 - `-E0x200` 抵消 AHK 默认给 `Edit`/`ListView` 加的 `WS_EX_CLIENTEDGE`（K5），别用 `+Border`。
+
+**输入框灰字占位提示**（省掉一个"另铺 Text 色块+自己管显隐"的控件）
+
+```ahk
+; 给上面的 gPathEdit 设灰字占位；字符串必须先 StrPut 进 Buffer 传指针，
+; 直接把字符串字面量传给 SendMessage 第 3 参会报 "Parameter #3 is invalid"。
+hint := Buffer(260, 0)
+StrPut("输入路径或粘贴内容…", hint, "UTF-16")
+SendMessage(0x1501, 1, hint.Ptr, , "ahk_id " gPathEdit.Hwnd)  ; EM_SETCUEBANNER
+```
+
+- `wParam=1` 才在输入框获得焦点后仍保留灰字（写 0 则一聚焦就消失）。
+- `0x1501` 是 `EM_SETCUEBANNER`，只在**无 `Multi` 的纯 Edit** 或 `Multi` 单行 Edit 上有效（我们的标配 `Multi -VScroll -WantReturn -Wrap` 可用）；2026-11-29 实测在本环境设置返回 1（成功）。
+- ComboBox 灰字要发给它**内部的 Edit**（先 `DllCall("GetWindow","Ptr",hCbx,"UInt",5,"Ptr")` 取 `GW_CHILD`，再对返回的 HWND 发 `0x1501`），直接发给 ComboBox 外壳无效。
+- **注意**：配套的读回消息 `EM_GETCUEBANNER (0x1502)` 在本机出货环境会让进程崩溃（`0xC000000D`）；配方只需 `0x1501` 设置、**不要做读回验证**。以设置返回值为准，别写读回代码。
+- 上游素材：`m242-10b` §四待决1（Easy-Auto-GUI `Properties.ahk:83/89/93`）。
 
 **带标题的列表区（整体框）+ 自绘列头**
 

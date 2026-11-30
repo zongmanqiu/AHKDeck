@@ -64,6 +64,13 @@ EXPECTED_TOOLS = {
     # the caller to eyeball an inspect_ui dump or a diff.
     "assert_ui",
     "wait_ui",
+    # m243/obj16-U1: read-only UIPI diagnostic - explains silent input drops
+    # into a higher-integrity foreground window.
+    "check_input_target",
+    # m244/direction B: read-only run history - "what did that script do".
+    "list_runs",
+    # m244/direction A (rescoped): runtime intel - "is that script alive/costing".
+    "session_status",
 }
 
 # m101: the legal write_script success path needs a file inside Scripts; the
@@ -379,8 +386,12 @@ def probe(client: McpStdio, resident_file: Path, exe_dir: Path,
     # payload must not.
     leaks = [m.group(0) for m in re.finditer(r"[A-Za-z]:[\\/][^\"\\s]{0,60}", out1)]
     cell("no drive-letter path in run output", not leaks, str(leaks)[:200])
+    # m240/B1 renamed the run copy leaf to AHKDeck-preview-<pid>.ahk (two
+    # --mcp-stdio instances share one Scripts\ directory); the gate must still
+    # accept that spelling. The bare legacy names stay legal for back-compat.
     cell("the failing file is still named",
-         "AHKDeck-preview.ahk" in out1 or "mcp-autosave-probe.ahk" in out1,
+         "AHKDeck-preview.ahk" in out1 or "mcp-autosave-probe.ahk" in out1
+         or bool(re.search(r"AHKDeck-preview-\d+\.ahk", out1)),
          out1[:200].replace("\n", " | "))
     # m062: a run copy in the script's own folder means A_ScriptDir matches what
     # the user gets after saving; the tool must say which kind of copy it used.

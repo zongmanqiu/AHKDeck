@@ -1,8 +1,11 @@
 #include "agent/Toolbox.h"
 
 #include "core/AppPaths.h"
+#include "core/ProcProbe.h"
+#include "core/RunHistory.h"
 #include "core/ScriptCatalog.h"
 #include "core/TextFile.h"
+#include "core/ValidatePreflight.h"
 #include "core/Version.h"
 #include "engine/DeckEngine.h"
 
@@ -129,6 +132,26 @@ const char *VerdictOf(Engine &aEngine, DWORD aSessionId, bool aFinished,
 			return "resident";
 	}
 	return "timeout";
+}
+
+// m244/direction B: append one run receipt to temp\logs. Best-effort - a
+// history write failure must never turn a successful script run into a failed
+// tool call. logPath/script are already relative (rule 9) by the callers.
+void RecordRun(const std::string &aTrigger, const std::string &aScriptLeaf,
+	const std::string &aVerdict, DWORD aSessionId, bool aFinished, DWORD aRc,
+	bool aFatal, long long aDurationMs, const std::string &aLogPath)
+{
+	RunFields fields;
+	fields.trigger = aTrigger;
+	fields.script = aScriptLeaf;
+	fields.verdict = aVerdict;
+	fields.session = aSessionId;
+	fields.finished = aFinished;
+	fields.rc = aRc;
+	fields.fatal = aFatal;
+	fields.durationMs = aDurationMs;
+	fields.logPath = aLogPath;
+	AppendRun(AppTempDir(kTempLogs), fields);
 }
 
 // m159: the verdict says what happened; this says what to do about it. A
@@ -1075,6 +1098,36 @@ std::vector<ToolDef> Toolbox::Definitions() const
 		d.required.push_back("y");
 		defs.push_back(std::move(d));
 	}
+	{
+		ToolDef d;
+		d.name = "check_input_target";
+		d.description = "只读诊断：返回当前前台窗口的进程（pid/进程名/路径）与前台、自身两个进程的提权状态，"
+			"无参数、不发送任何输入。用来解释『热键或输入在管理员程序里没反应』——"
+			"当前台进程提权而本进程未提权时，Win32 UIPI 会静默丢弃本进程发往它的键盘输入，"
+			"而 SendInput 的返回值不可信（出货 AHK 内核自认如此），所以只能靠本工具自查。"
+			"典型判断：foreground_elevated=true 且 self_elevated=false 即为 UIPI 拦截。";
+		defs.push_back(std::move(d));
+	}
+	{
+		ToolDef d;
+		d.name = "list_runs";
+		d.description = "只读：列出最近的脚本运行历史（每次 run_editor/run_script 一条），按时间倒序。"
+			"每条含 ts/trigger/script/verdict/session/durationMs/rc/finished/fatal/logPath，"
+			"用来回查『上次那个脚本退出码多少、输出在哪』——关掉窗口也不丢。"
+			"limit 默认 20、上限 100。记录存于 temp\\logs\\run-*.jsonl，由保留策略自动清理。";
+		d.properties.Set("limit", arg("integer", "最多返回几条，默认 20，上限 100"));
+		defs.push_back(std::move(d));
+	}
+	{
+		ToolDef d;
+		d.name = "session_status";
+		d.description = "只读：运行时情报——列出所有会话的存活状态与资源占用，无参数。"
+			"每个会话含 pid/state/rc/fatal；running 会话另含累计CPU秒、工作集内存(字节+可读)、"
+			"句柄数与 WM_NULL 判活(msg_loop_alive)，顶层给 live 计数。"
+			"用来回答『那个长驻脚本还活着吗、吃了多少资源』；纯进程探针，不发送输入、不改内核。"
+			"cpu_seconds 是累计值，比较两次读数可得增量。无 debugger/断点能力。";
+		defs.push_back(std::move(d));
+	}
 {
 	ToolDef d;
 	d.name = "capture_ui";
@@ -1276,6 +1329,12 @@ std::string Toolbox::Call(const std::string &aName, const std::string &aArgument
 		return ToolInspectUi(args);
 	if (aName == "ui_pixel")
 		return ToolPixel(args);
+	if (aName == "check_input_target")
+		return ToolCheckInputTarget(args);
+	if (aName == "list_runs")
+		return ToolListRuns(args);
+	if (aName == "session_status")
+		return ToolSessionStatus(args);
 	if (aName == "capture_ui")
 		return ToolCaptureUi(args);
 	if (aName == "send_input")
@@ -1538,6 +1597,32 @@ std::string Toolbox::ToolValidateEditor()
 	const std::string text = EditorText();
 	if (text.size() > 1024 * 1024)
 		return ErrorResult("编辑区超过 1 MB，拒绝校验").Dump();
+
+	// m243/A1: --validate is NOT inert. During loading the kernel executes
+	// `#DllLoad` (LoadLibrary -> DllMain on this machine) and `#Include` (opens
+	// files whose text can leak back through the reported `source` line). The
+	// model writes this text, so preflight it before handing it to the loader.
+	// Relative #Include is resolved against the real script's directory; an
+	// unnamed buffer has no trusted base, so relative includes are refused.
+	std::wstring scriptDir;
+	const std::wstring realPath = mEditorPath ? mEditorPath() : std::wstring();
+	const size_t slash = realPath.find_last_of(L"\\/");
+	if (slash != std::wstring::npos)
+		scriptDir = realPath.substr(0, slash);
+	const PreflightResult preflight = ScanValidatePreflight(text, scriptDir, mPolicy);
+	if (!preflight.allowed)
+	{
+		std::string reason;
+		for (const auto &finding : preflight.findings)
+		{
+			if (!reason.empty())
+				reason += "; ";
+			reason += "第 " + std::to_string(finding.line) + " 行 " + finding.directive
+				+ ": " + finding.detail;
+		}
+		Note("validate_editor 预检拒绝（含加载期副作用指令）");
+		return ErrorResult("校验前预检拒绝: " + reason).Dump();
+	}
 
 	const std::wstring dir = AppTempDir(kTempWork);
 	// m240/B1: the input script must be unique per deck process - two
@@ -1876,6 +1961,9 @@ std::string Toolbox::ToolRunEditor(const Json &aArgs)
 	}
 	const std::string verdict = VerdictOf(engine, sessionId, finished, rc, session);
 	result.Set("verdict", Json(verdict));
+	RecordRun("run_editor", LeafOfUtf8(Utf8Of(path)), verdict, sessionId,
+		finished, rc, session.fatal,
+		(long long)(GetTickCount64() - started), session.logPath);
 	const std::string runLeaf = LeafOfUtf8(Utf8Of(path));
 	const Json errors = ErrorsFromLog(logText, &text, runLeaf);
 	const Json warnings = DiagnosticsFromLog(logText, "warn", 5, &text, runLeaf);
@@ -1980,6 +2068,9 @@ std::string Toolbox::ToolRunScript(const Json &aArgs)
 	}
 	const std::string verdict = VerdictOf(engine, sessionId, finished, rc, session);
 	result.Set("verdict", Json(verdict));
+	RecordRun("run_script", LeafOfUtf8(Utf8Of(path)), verdict, sessionId,
+		finished, rc, session.fatal,
+		(long long)(GetTickCount64() - started), session.logPath);
 	// m159: same next-step hint as run_editor, so both run tools answer alike.
 	const char *next = NextStepOf(verdict);
 	if (*next)
@@ -2150,6 +2241,75 @@ std::string Toolbox::ToolListSessions()
 	Json result = OkResult();
 	result.Set("sessions", std::move(items));
 	result.Set("count", Json((double)sessions.size()));
+	return result.Dump();
+}
+
+// m244/direction A (rescoped): runtime intel for live scripts. Read-only: it
+// probes processes (GetProcessTimes/GetProcessMemoryInfo) and pings each script
+// window with WM_NULL, but sends no input and changes no state. CPU is cumulative
+// seconds (stable absolute), so the caller can compare two reads for a delta.
+std::string Toolbox::ToolSessionStatus(const Json &aArgs)
+{
+	(void)aArgs;
+	Engine &engine = Engine::Instance();
+	Json items = Json::MakeArray();
+	const std::vector<Session> sessions = engine.Sessions();
+	int live = 0;
+	for (const auto &session : sessions)
+	{
+		Json item = Json::MakeObject();
+		item.Set("session", Json((double)session.id));
+		const std::string name = session.name.empty()
+			? Utf8Of(LeafOf(session.path)) : session.name;
+		item.Set("name", Json(name));
+		item.Set("state", Json(Engine::StateName(session.state)));
+		item.Set("pid", Json((double)session.threadId));
+		item.Set("rc", Json((double)session.rc));
+		item.Set("fatal", Json(session.fatal));
+
+		// Liveness: a script with a window that answers WM_NULL has a live message
+		// loop (a hotkey deck / tray tool); a dead/busy one does not. Only meaningful
+		// for a still-running session; a finished one is reported by state alone.
+		bool alive = false;
+		if (session.state == SessionState::Running && session.threadId)
+		{
+			const HWND window = engine.FindScriptWindow(session.id);
+			if (window)
+			{
+				DWORD_PTR answered = 0;
+				alive = SendMessageTimeoutW(window, WM_NULL, 0, 0,
+					SMTO_ABORTIFHUNG | SMTO_BLOCK, 500, &answered) != 0;
+			}
+		}
+		// m247/R3: sample only a running session's pid. A finished session's pid
+		// may already be reused by an unrelated process, so its cpu/mem/handles
+		// would be someone else's numbers - probe_valid=false says "no reading",
+		// and the numeric fields stay absent instead of reporting a stranger.
+		ProcProbe probe;
+		if (session.state == SessionState::Running && session.threadId)
+			probe = ProbeProcess(session.threadId, alive);
+		item.Set("probe_valid", Json(probe.valid));
+		if (probe.valid)
+		{
+			item.Set("cpu_seconds", Json(probe.cpuSeconds));
+			item.Set("working_set_bytes", Json((double)probe.workingSetBytes));
+			item.Set("handles", Json((double)probe.handleCount));
+			item.Set("mem", Json(ProbeFormatBytes(probe.workingSetBytes)));
+			item.Set("msg_loop_alive", Json(alive));
+			item.Set("summary", Json(FormatProcProbe(probe)));
+			if (alive)
+				++live;
+		}
+		items.Push(std::move(item));
+	}
+
+	Json result = OkResult();
+	result.Set("sessions", std::move(items));
+	result.Set("count", Json((double)sessions.size()));
+	result.Set("live", Json((double)live));
+	result.Set("note", Json("只读进程探针：cpu_seconds 是累计CPU秒(比较两次读数得增量)，"
+		"working_set_bytes 含共享DLL；探针字段只在 running 会话携带，probe_valid=false 表示无有效读数。"
+		"不发送任何输入、不内核改动。"));
 	return result.Dump();
 }
 
@@ -3850,6 +4010,88 @@ std::string Toolbox::ToolPixel(const Json &aArgs)
 	std::snprintf(text, sizeof(text), "%02X%02X%02X",
 		(unsigned)GetRValue(color), (unsigned)GetGValue(color), (unsigned)GetBValue(color));
 	result.Set("rgb", Json(std::string(text)));
+	return result.Dump();
+}
+
+// m243/obj16-U1: read-only UIPI diagnostic. Windows silently drops keyboard input
+// sent to a higher-integrity foreground window (SendInput's return count is not
+// trustworthy per the shipped kernel). Exposing the foreground process + both
+// elevation states lets a caller explain "the hotkey did nothing in an admin app"
+// instead of guessing. Read-only: no input is sent, no state is changed.
+namespace
+{
+bool ProcessIsElevated(DWORD aPid)
+{
+	bool elevated = false;
+	if (!aPid)
+		return false;
+	HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, aPid);
+	if (!proc)
+		return false;
+	HANDLE token = nullptr;
+	if (OpenProcessToken(proc, TOKEN_QUERY, &token))
+	{
+		TOKEN_ELEVATION te = {};
+		DWORD len = 0;
+		if (GetTokenInformation(token, TokenElevation, &te, sizeof(te), &len))
+			elevated = te.TokenIsElevated != 0;
+		CloseHandle(token);
+	}
+	CloseHandle(proc);
+	return elevated;
+}
+} // namespace
+
+std::string Toolbox::ToolCheckInputTarget(const Json &aArgs)
+{
+	(void)aArgs; // no parameters: always describes the current foreground
+	HWND foreground = GetForegroundWindow();
+	DWORD foregroundPid = 0;
+	std::wstring procPath;
+	if (foreground)
+	{
+		GetWindowThreadProcessId(foreground, &foregroundPid);
+		HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, foregroundPid);
+		if (proc)
+		{
+			DWORD size = MAX_PATH;
+			std::wstring buf(size, L'\0');
+			if (QueryFullProcessImageNameW(proc, 0, buf.data(), &size))
+				buf.resize(size);
+			else
+				buf.clear();
+			procPath = std::move(buf);
+			CloseHandle(proc);
+		}
+	}
+
+	Json result = OkResult();
+	result.Set("foreground_pid", Json((double)foregroundPid));
+	result.Set("foreground_process", Json(Utf8Of(procPath)));
+	result.Set("foreground_elevated", Json(ProcessIsElevated(foregroundPid)));
+	result.Set("self_elevated", Json(ProcessIsElevated(GetCurrentProcessId())));
+	result.Set("note", Json("若 foreground_elevated=true 且 self_elevated=false，Win32 UIPI 会静默丢弃本进程发往前台的键盘输入——这就是热键/输入在管理员程序里无反应的原因；本工具只读，不发送任何输入。"));
+	return result.Dump();
+}
+
+// m244/direction B: read back recent run receipts, newest first. Read-only.
+std::string Toolbox::ToolListRuns(const Json &aArgs)
+{
+	size_t limit = 20;
+	if (aArgs["limit"].IsNumber())
+	{
+		const int requested = aArgs["limit"].AsInt(20);
+		limit = requested < 1 ? 1 : requested > 100 ? 100 : (size_t)requested;
+	}
+	const std::vector<Json> runs = ListRuns(AppTempDir(kTempLogs), limit);
+	Json result = OkResult();
+	Json arr = Json::MakeArray();
+	for (const auto &rec : runs)
+		arr.Push(rec);
+	result.Set("count", Json((double)runs.size()));
+	result.Set("runs", std::move(arr));
+	result.Set("note", Json("每次 run 一条，按时间倒序；存于 temp\\logs\\run-*.jsonl，"
+		"由保留策略自动清理。用 ts/session 找某一 run，logPath 是该次输出日志（相对路径）。"));
 	return result.Dump();
 }
 

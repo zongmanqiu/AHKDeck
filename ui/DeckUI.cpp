@@ -22,6 +22,7 @@
 #include "core/AppPaths.h"
 #include "core/ExeCompiler.h"
 #include "core/Elevation.h"
+#include "core/HelpIndex.h"
 #include "core/Housekeeping.h"
 #include "core/Hotkeys.h"
 #include "core/Json.h"
@@ -62,6 +63,7 @@
 #include <FL/Fl_Text_Buffer.H>
 #include <FL/Fl_Text_Display.H>
 #include <FL/Fl_Text_Editor.H>
+#include <FL/Fl_Tooltip.H>
 #include <FL/Fl_Scroll.H>
 #include <FL/Fl_Scrollbar.H>
 #include <FL/Fl_Window.H>
@@ -3390,6 +3392,13 @@ public:
 		ImeInPlace::release(this);
 	}
 
+	// m247 recheck: a whole-file load (buffer->text() replaces all content) can
+	// land on the SAME caret byte as the previous file, which would otherwise
+	// keep the previous file's signature cached (mLastHintCaret). Called from
+	// DeckWindow::OnBufferModified - it only resets an int, never touches the
+	// buffer (FLTK is mid-change there).
+	void InvalidateSignatureHint() { mLastHintCaret = -1; }
+
 	void StyleScrollbars()
 	{
 		const ThemeColors &colors = DeckColors();
@@ -3574,10 +3583,67 @@ public:
 		// first: it is the focus owner while the text is being edited.
 		if ((aEvent == FL_KEYDOWN || aEvent == FL_SHORTCUT) && mOwner->DispatchShortcut())
 			return 1;
-		return Fl_Text_Editor::handle(aEvent);
+
+		// m243/obj02-F1: official-function signature hover. Let the base class
+		// first apply the caret-moving event, then take the word now under the
+		// caret, look it up in help-index.json and show its syntax through the
+		// themed Fl_Tooltip. Minimal scope: exact official names only - no
+		// completion, no user-defined functions, no colouring.
+		const int baseRet = Fl_Text_Editor::handle(aEvent);
+		if (aEvent == FL_KEYDOWN || aEvent == FL_MOVE || aEvent == FL_RELEASE)
+			UpdateSignatureHint();
+		return baseRet;
 	}
 
 private:
+	// m247/O1: bytes of context handed to WordAtCaret on each caret move. Far
+	// above any identifier length; a word cut by the window edge simply fails
+	// the lookup -> no tooltip, a safe degradation, never a wrong signature.
+	static constexpr int kHintWindow = 512;
+
+	// m243/obj02-F1: show the official signature of the word under the caret,
+	// if any. Loads help-index.json once (lazily) into mSignatures. The tooltip
+	// text lives in mHoverSyntax so the pointer Fl_Tooltip stores stays valid.
+	// m247/O1: re-scan only when the caret moved, and hand the core pure
+	// function a local window around the caret instead of the whole buffer -
+	// a 1 MiB editor would otherwise be malloc+copied on every FL_MOVE.
+	void UpdateSignatureHint()
+	{
+		if (!buffer() || !Fl_Tooltip::enabled())
+			return;
+		if (!mSignaturesLoaded)
+		{
+			mSignaturesLoaded = true; // load once even on failure (no retry spam)
+			std::string error;
+			const std::wstring path = AppDirectory() + L"\\docs\\help-index.json";
+			LoadSignatureIndex(path, mSignatures, error);
+		}
+		if (mSignatures.empty())
+			return;
+
+		const int caret = insert_position();
+		if (caret == mLastHintCaret)
+			return; // same caret, same hint: skip the text copy entirely
+		mLastHintCaret = caret;
+
+		const int len = buffer()->length();
+		const int lo = caret < kHintWindow ? 0 : caret - kHintWindow;
+		const int hi = caret + kHintWindow > len ? len : caret + kHintWindow;
+		char *part = buffer()->text_range(lo, hi);
+		if (!part)
+			return;
+		const std::string window(part);
+		std::free(part);
+		const std::string *sig = SignatureForCaret(mSignatures, window, caret - lo);
+		if (sig)
+		{
+			mHoverSyntax = *sig; // stable c_str() for Fl_Tooltip
+			Fl_Tooltip::enter_area(this, 0, 0, w(), h(), mHoverSyntax.c_str());
+		}
+		else
+			Fl_Tooltip::exit(this);
+	}
+
 	void DrawCursorScrollMarker()
 	{
 		if (!mVScrollBar || !mVScrollBar->visible_r() || !buffer())
@@ -3638,6 +3704,12 @@ private:
 	int mCompEnd = -1;
 	std::string mCompText;
 	int mCompCursorBytes = 0;
+	// m243/obj02-F1: lazy official-signature index + stable tooltip text.
+	bool mSignaturesLoaded = false;
+	ahkdeck::SignatureIndex mSignatures;
+	std::string mHoverSyntax;
+	// m247/O1: last caret the hint was computed for (-1 = never).
+	int mLastHintCaret = -1;
 };
 
 // m088: the command table. The order is the menu order (File, Edit, View,
@@ -6432,6 +6504,13 @@ void DeckWindow::OnBufferModified(int, int aInserted, int aDeleted, int, const c
 	// stale '*' on a file nobody edited (m016 caught this via find).
 	if (aInserted == 0 && aDeleted == 0)
 		return;
+	// m247 recheck: a real content change - including a whole-file load via
+	// buffer->text() - can put a different word under the same caret byte.
+	// Invalidate the hover cache; only an int is touched, never the buffer
+	// (FLTK is mid-change here). Must run before the mEditLoading early-return
+	// below, so switching files always drops the previous file's signature.
+	if (self->mEditor)
+		static_cast<EditorBox *>(self->mEditor)->InvalidateSignatureHint();
 	// A real content change: the user has now touched the buffer, so text a
 	// tool left "awaiting review" (m082) is theirs again - the timed save may
 	// own it after the next period.

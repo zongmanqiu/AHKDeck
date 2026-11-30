@@ -31,6 +31,15 @@ bool ResolveAiScriptPath(const AiScriptPolicy &aPolicy, const std::wstring &aReq
 // True when aPath (canonical) is one of the policy's exact files or inside a root.
 bool IsInsideAiPolicy(const AiScriptPolicy &aPolicy, const std::wstring &aCanonical);
 
+// m243/A1: resolve a script's `#Include` target for the validate preflight.
+// Unlike ResolveAiScriptPath (which resolves relative names against roots[0]),
+// this resolves relative names against the SCRIPT's own directory aBaseDir,
+// then reuses the same canonicalize / reparse / allowlist / .ahk rules. Returns
+// true only when the target is a canonical .ahk inside the allowlist.
+bool ResolveIncludeTarget(const AiScriptPolicy &aPolicy,
+	const std::wstring &aBaseDir, const std::wstring &aRequested,
+	std::wstring &aCanonical, std::string &aError);
+
 // m240/B5: the reserved Win32 device names (CON, PRN, AUX, NUL, COM1-9,
 // LPT1-9). ONE table for every leaf-name validator in the deck, so the script
 // tools and the catalog installer cannot disagree about what may land on disk.

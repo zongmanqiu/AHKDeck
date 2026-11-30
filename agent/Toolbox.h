@@ -131,6 +131,16 @@ private:
 	std::string ToolAssertUi(const Json &aArgs);
 	std::string ToolWaitUi(const Json &aArgs);
 	std::string ToolPixel(const Json &aArgs);
+	// m243/obj16-U1: read-only UIPI diagnostic. Reports the foreground window's
+	// process + elevation and our own elevation, so "hotkey did nothing in an
+	// admin app" becomes explainable instead of silent.
+	std::string ToolCheckInputTarget(const Json &aArgs);
+	// m244/direction B: read-only run-history query. Lists recent run receipts
+	// (one file per run under temp\logs), newest first.
+	std::string ToolListRuns(const Json &aArgs);
+	// m244/direction A (rescoped): runtime intel for live scripts - liveness +
+	// cumulative CPU/memory/handles per session, read-only, no kernel change.
+	std::string ToolSessionStatus(const Json &aArgs);
 	// m177: the offline AutoHotkey help index, so a caller can confirm a
 	// signature instead of recalling one.
 	std::string ToolLookupHelp(const Json &aArgs);

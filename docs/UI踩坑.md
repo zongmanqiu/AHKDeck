@@ -13,7 +13,7 @@
 > 这两个称呼不再指向两种运行形态；各条的教训（z 序压不住、四条路全堵、重绘时机不受控）
 > 在当前形态下仍成立，组件手册已按宿主无关口径重写。
 
-## K1–K51 硬规矩与踩坑
+## K1–K53 硬规矩与踩坑
 
 | # | 现象 | 正解 |
 |---|---|---|
@@ -68,6 +68,8 @@
 | K49 | 列表滚动后**零星几行的文字只剩上半截**（勾选框一起缺） | 自定义绘制在 `CDDS_SUBITEM \| CDDS_ITEMPREPAINT` 阶段返回了 `CDRF_NEWFONT(2)`，可那里只 `NumPut` 改了 `clrText`、**从未在 hdc 里 SelectObject 换过字体**。返回 2 等于告诉控件「字体已换」，控件随后按它自己认定的字体重排该行，行内文字被行边界裁掉一截。**只改颜色就返回 `CDRF_DODEFAULT(0)`**；真要换字体，必须先在 hdc 里选好字体再返回 2 |
 | K50 | 同上症状，或滚动后行与行交界处留残影 / 半截字 | 竖向滚动走 `LVM_ENSUREVISIBLE` 时，控件靠位块拷贝搬旧像素、新露出的行由它自己补画，两者交界处就会留下半截。两道一起上：① `LVM_SETEXTENDEDLISTVIEWSTYLE(0x1036, 0x10000, 0x10000)` 开 `LVS_EX_DOUBLEBUFFER`；② 每次滚动动作末尾对列表 `InvalidateRect(hwnd, NULL, FALSE)` + `UpdateWindow()` 整块重画（`FALSE` = 不擦背景，才不会闪）。**第二参必须传 NULL**：传一个全 0 的 RECT 是「空区域」，什么也不作废，重画悄悄失效 |
 | K51 | 列表滚动时右缘/底部冒出原生灰条残影（`#808080`/`F0F0F0`），「藏 + 擦」补多少版都差一拍 | **原生滚动条的像素画在 ListView 非客户区（NC）**：`ShowScrollBar(FALSE)` 只摘样式位、不擦已画进 NC 的灰像素；`InvalidateRect(lv, NULL, FALSE)`/`UpdateWindow` 只作废**客户区**，永远碰不到 NC 那 17px；comctl32 每次重算滚动范围（`Move`/`Add`/`Delete`/`ModifyCol`/`LVM_ENSUREVISIBLE`/滚轮）都把 `WS_VSCROLL\|WS_HSCROLL` 置回并重画 NC 灰条——「出现后再藏再擦」是死结，永远慢一拍（软件卸载 1.0.11→1.0.21 十版补刀全失败，含 `SWP_FRAMECHANGED`、`CoverNative`、`trackBg` 底衬，方向都错）。**正解：给 ListView 挂 `WM_NCCALCSIZE` 子类，在 NC 空间计算到达时临时摘掉 `0x00300000` 样式位再走默认计算、算完恢复——原生条分不到 NC 空间、一个像素都画不出来**；滚动走 `SetScrollInfo`，与滚动条视觉是两套机制，`LVM_ENSUREVISIBLE`/滚轮/键盘照常。`SetWindowSubclass` 必须在第一次 Layout/填表之前挂，`OnGuiClose` 里 `RemoveWindowSubclass` 摘除（K21）；旧的 `HideNative/Repair` 可留作保险丝。**关键判据：自绘条画在 ListView 右侧外、原生条在内侧，两块不重叠，所以任何客户区里的底衬/色块/补擦都盖不到原生条——别在客户区找解，要到 NC 计算这一层动手**（这是 Win32「hide scrollbar but keep scrolling」的标准答案） |
+| K52 | 把输入框高度从 h28 改大（如 h96），没写 `Multi`，控件**静默变成多行**，Enter/滚动条/`SetEditRect` 全跟着变 | AHK 内核按高度反推 Edit 行数：未指定 `rows` 且样式无 `ES_MULTILINE` 时，`row_count = 1 + (height - deadspace - tmHeight)/(tmHeight+tmExternalLeading)`，**`>1.5` 就自动 OR 上 `ES_MULTILINE`**（上游 `script_gui.cpp:3791-3810`）。「高度即语义」——改高度前先确认 `Multi` 明确写出，规范要求的 `Multi -VScroll -WantReturn -Wrap -E0x200` + `SetEditRect` 一套要同步核对（K6） |
+| K53 | 输入框灰字占位（`EM_SETCUEBANNER 0x1501`）不出现，或一聚焦就消失，或干脆报错/崩溃 | 三个坑：①AHK v2 的 `SendMessage` 第 3 参是 `lParam`，**必须传字符串指针**（先 `StrPut(文本, buf, "UTF-16")` 再传 `buf.Ptr`），直接传字符串字面量报 `Parameter #3 of SendMessage is invalid`；②`wParam` 必须是 1 才在获得焦点后保留灰字，写 0 则一聚焦就消失；③ComboBox 要发给内部 Edit（`GetWindow(GW_CHILD=5)`），发外壳无效。**且不要写读回验证**——配套 `EM_GETCUEBANNER 0x1502` 在本机出货环境会让进程崩溃（`0xC000000D`，2026-11-29 MCP 通道实测）；只发 `0x1501`、看返回值为准（成功返回 1）。配方见 UI组件手册 §3「输入框灰字占位提示」（上游 `m242-10b`） |
 
 ---
 
