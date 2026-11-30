@@ -197,6 +197,52 @@ int main()
 		Check(!error.empty(), "missing file has a reason");
 	}
 
+	// m243/obj22-F1: the atomic temp file carries this process's pid, so two
+	// deck instances (GUI + --mcp-stdio, which skips the single-instance lock)
+	// cannot stomp the same <path>.tmp when both save settings.json.
+	{
+		const std::wstring pidFile = dir + L"\\pidtmp.ahk";
+		const std::wstring pidTmp = pidFile + L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
+		std::string tmpError;
+		Check(ahkdeck::WriteTextDocument(pidFile, "atomic`r`n", ahkdeck::TextEncoding::Utf8NoBom,
+			true, nullptr, tmpError), "write with pid-suffixed temp succeeds");
+		Check(GetFileAttributesW(pidTmp.c_str()) == INVALID_FILE_ATTRIBUTES,
+			"no leftover pid-suffixed .tmp after rename");
+		std::string back;
+		Check(ReadRaw(pidFile, back) && back.find("atomic") != std::string::npos,
+			"content landed intact via pid temp");
+		DeleteFileW(pidFile.c_str());
+	}
+
+	// m244/O2: a file over the read cap is rejected with a reason instead of
+	// appending without bound. Write just over 64 MiB (fast sequential write),
+	// then remove it so the gate leaves no large artifact behind.
+	{
+		Check(ahkdeck::kMaxTextReadBytes == 64ull * 1024 * 1024,
+			"read cap is 64 MiB");
+		const std::wstring big = dir + L"\\oversize.ahk";
+		HANDLE f = CreateFileW(big.c_str(), GENERIC_WRITE, 0, nullptr,
+			CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+		Check(f != INVALID_HANDLE_VALUE, "oversize file created");
+		if (f != INVALID_HANDLE_VALUE)
+		{
+			std::string block(1 << 20, 'x'); // 1 MiB
+			const std::size_t blocks = ahkdeck::kMaxTextReadBytes / block.size() + 1;
+			for (std::size_t i = 0; i < blocks; ++i)
+			{
+				DWORD wrote = 0;
+				WriteFile(f, block.data(), (DWORD)block.size(), &wrote, nullptr);
+			}
+			CloseHandle(f);
+			error.clear();
+			Check(!ahkdeck::ReadTextDocument(big, document, error),
+				"oversize file rejected");
+			Check(!error.empty() && error.find("64 MiB") != std::string::npos,
+				"oversize error mentions the cap");
+			DeleteFileW(big.c_str());
+		}
+	}
+
 	DeleteFileW((dir + L"\\utf8.ahk").c_str());
 	DeleteFileW((dir + L"\\utf8bom.ahk").c_str());
 	DeleteFileW((dir + L"\\utf16.ahk").c_str());

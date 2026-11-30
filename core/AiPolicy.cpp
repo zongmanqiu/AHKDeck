@@ -253,4 +253,60 @@ bool ResolveAiScriptPath(const AiScriptPolicy &aPolicy, const std::wstring &aReq
 	return true;
 }
 
+bool ResolveIncludeTarget(const AiScriptPolicy &aPolicy,
+	const std::wstring &aBaseDir, const std::wstring &aRequested,
+	std::wstring &aCanonical, std::string &aError)
+{
+	aCanonical.clear();
+	if (aRequested.empty())
+	{
+		aError = "the include path is empty";
+		return false;
+	}
+	if (aRequested.find(L'\0') != std::wstring::npos)
+	{
+		aError = "the include path contains a NUL character";
+		return false;
+	}
+
+	std::wstring path = NormalizeSlashes(aRequested);
+	if (path.size() >= 2 && path[0] == L'\\' && path[1] == L'\\')
+	{
+		aError = "UNC include paths are not allowed";
+		return false;
+	}
+	const bool absolute = path.size() >= 2 && path[1] == L':';
+	if (!absolute)
+	{
+		// `#Include Dir` (a directory form) is refused below by ValidateLeaf;
+		// resolve relative to the SCRIPT's directory, not the policy root.
+		if (aBaseDir.empty())
+		{
+			aError = "the include has no base directory";
+			return false;
+		}
+		path = NormalizeSlashes(aBaseDir) + L"\\" + path;
+	}
+
+	if (!Canonicalize(path, aCanonical, aError))
+		return false;
+	if (CrossesReparsePoint(aCanonical, aError))
+	{
+		aCanonical.clear();
+		return false;
+	}
+	if (!IsInsideAiPolicy(aPolicy, aCanonical))
+	{
+		aError = "the #Include target is outside the allowed script area";
+		aCanonical.clear();
+		return false;
+	}
+	if (!ValidateLeaf(aCanonical, aError))
+	{
+		aCanonical.clear();
+		return false;
+	}
+	return true;
+}
+
 } // namespace ahkdeck

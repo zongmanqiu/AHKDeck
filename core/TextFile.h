@@ -14,6 +14,10 @@
 namespace ahkdeck
 {
 
+// m244/O2: hard cap on a single text read. Far above any script, settings.json
+// or help-index.json, but stops a mistaken/oversized file from eating memory.
+constexpr std::size_t kMaxTextReadBytes = 64ull * 1024 * 1024; // 64 MiB
+
 enum class TextEncoding
 {
 	Utf8NoBom,

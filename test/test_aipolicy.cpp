@@ -168,6 +168,36 @@ int main()
 	Check(!ahkdeck::ResolveAiScriptPath(policy, L"\\\\?\\C:\\Windows\\evil.ahk", true, canonical, error),
 		"device path denied");
 
+	// m243/A1: the #Include resolver shares canonicalize/reparse/allowlist, but
+	// resolves relative names against the SCRIPT's directory, not roots[0].
+	HANDLE helper = CreateFileW((rootFull + L"\\helper.ahk").c_str(), GENERIC_WRITE, 0, nullptr,
+		CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+	if (helper != INVALID_HANDLE_VALUE)
+		CloseHandle(helper);
+	error.clear();
+	Check(ahkdeck::ResolveIncludeTarget(policy, rootFull, L"helper.ahk", canonical, error),
+		"include relative to script dir allowed");
+	Check(canonical == rootFull + L"\\helper.ahk", "include resolves against script dir");
+	Check(!ahkdeck::ResolveIncludeTarget(policy, rootFull, L"C:\\Windows\\evil.ahk", canonical, error),
+		"include absolute outside denied");
+	Check(!ahkdeck::ResolveIncludeTarget(policy, L"", L"helper.ahk", canonical, error),
+		"include relative without a base dir denied");
+	{
+		const std::wstring outside = dir + L"\\outside";
+		CreateDirectoryW(outside.c_str(), nullptr);
+		const bool made = CreateJunction(root + L"\\jump_inc", outside);
+		Check(made, "include junction fixture created");
+		if (made)
+		{
+			error.clear();
+			Check(!ahkdeck::ResolveIncludeTarget(policy, root, L"jump_inc\\out.ahk", canonical, error),
+				"include junction escape denied");
+			RemoveDirectoryW((root + L"\\jump_inc").c_str());
+		}
+		RemoveDirectoryW(outside.c_str());
+	}
+	DeleteFileW((rootFull + L"\\helper.ahk").c_str());
+
 	DeleteFileW(libraryFile.c_str());
 	RemoveDirectoryW(root.c_str());
 	RemoveDirectoryW(dir.c_str());

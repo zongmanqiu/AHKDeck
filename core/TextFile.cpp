@@ -22,7 +22,16 @@ bool ReadAllBytes(const std::wstring &aPath, std::string &aOut, std::string &aEr
 	char chunk[8192];
 	DWORD got = 0;
 	while (ReadFile(file, chunk, sizeof(chunk), &got, nullptr) && got)
+	{
+		if (aOut.size() > kMaxTextReadBytes - got)
+		{
+			CloseHandle(file);
+			aOut.clear();
+			aError = "file exceeds the 64 MiB read limit";
+			return false;
+		}
 		aOut.append(chunk, got);
+	}
 	CloseHandle(file);
 	return true;
 }
@@ -33,7 +42,7 @@ bool ReadAllBytes(const std::wstring &aPath, std::string &aOut, std::string &aEr
 // file either survives intact or is replaced by a complete new one.
 bool WriteAllBytes(const std::wstring &aPath, const std::string &aBytes, std::string &aError)
 {
-	const std::wstring tempPath = aPath + L".tmp";
+	const std::wstring tempPath = aPath + L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
 	HANDLE file = CreateFileW(tempPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
 		FILE_ATTRIBUTE_NORMAL, nullptr);
 	if (file == INVALID_HANDLE_VALUE)

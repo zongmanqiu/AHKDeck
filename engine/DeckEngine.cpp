@@ -1,6 +1,7 @@
 #include "engine/DeckEngine.h"
 
 #include "core/AppPaths.h"
+#include "core/LaunchPolicy.h"
 
 #include <atomic>
 #include <algorithm>
@@ -1180,9 +1181,11 @@ DWORD Engine::StartSession(const std::wstring &aScriptPath, const std::vector<st
 		mSessions[sessionId] = std::move(entry);
 	}
 
-	std::wstring cmd = QuoteArg(mKernelPath) + L" " + QuoteArg(aScriptPath);
-	for (const auto &arg : aArgs)
-		cmd += L" " + QuoteArg(arg);
+	// m243/obj08 F3: /force is a kernel switch that skips CheckPriorInstance,
+	// so an AI-launched copy never replaces a user's already-running copy of
+	// the same script (AutoHotkey.cpp:230). It MUST precede the script filespec;
+	// BuildRunCommandLine keeps script args after the script (they go to A_Args).
+	std::wstring cmd = BuildRunCommandLine(mKernelPath, aScriptPath, aArgs, true);
 
 	std::vector<wchar_t> envBlock = BuildChildEnvironment(rawPath, menuPath);
 
