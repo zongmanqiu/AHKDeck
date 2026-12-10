@@ -1,8 +1,8 @@
 {
   "version": "0.7.1",
   "published": "2026-12-10",
-  "notes": "0.7.1：修复打磨版，功能集合不变。修复 list_runs 同秒多会话排序错（session 号跨位时字符串比较会把旧会话排到新会话前，改为按数字比）；exe 文件属性补作者信息（Comments 写入作者与仓库地址）；随包《开发指南》同步副本追平脚本仓库真源（补 test/run.py 与 ui_static/check_codes 门禁等新规则）。另做了一轮文档与源码两两对照，版本链、MCP 参数、命令行开关、结构化报错、分组订阅等声明均确认有对应实现。门禁 29/29 全绿、0 跳过。",
-  "notes_en": "0.7.1: Maintenance release, no feature changes. Fixed list_runs ordering when several runs land in the same second (session ids were compared as strings, so a higher id could sort before an older one; now compared numerically); added author info to the exe version resource (Comments field); refreshed the bundled Development Guide to match its source of truth (test/run.py and the ui_static/check_codes gates). Also ran a docs-to-source cross-check: version chain, MCP parameters, CLI switches, structured diagnostics, grouping/subscriptions all have matching implementations. Gates 29/29 green, 0 skipped.",
+  "notes": "0.7.1：修复打磨版，功能集合不变。修复 list_runs 同秒多会话排序错（session 号跨位时字符串比较会把旧会话排到新会话前，改为按数字比）；exe 文件属性补作者信息（Comments 写入作者与仓库地址）；随包《开发指南》同步副本追平脚本仓库真源。另做了一轮文档与源码两两对照，版本链、MCP 参数、命令行开关、结构化报错、分组订阅等声明均确认有对应实现。",
+  "notes_en": "0.7.1: Maintenance release, no feature changes. Fixed list_runs ordering when several runs land in the same second (session ids were compared as strings, so a higher id could sort before an older one; now compared numerically); added author info to the exe version resource (Comments field); refreshed the bundled Development Guide to match its source of truth. Also ran a docs-to-source cross-check: version chain, MCP parameters, CLI switches, structured diagnostics, grouping/subscriptions all have matching implementations.",
   "url_gitee": "https://gitee.com/qiuzongman/AHKDeck/releases/download/0.7.1/AHKDeck_0.7.1.zip",
   "url_github": "https://github.com/zongmanqiu/AHKDeck/releases/download/0.7.1/AHKDeck_0.7.1.zip"
 }
