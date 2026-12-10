@@ -1,8 +1,8 @@
 {
-  "version": "0.7.0",
-  "published": "2026-11-30",
-  "notes": "0.7.0：里程碑——宿主新增 3 个只读 MCP 情报工具，AI 能自查运行环境。新增 check_input_target（诊断 UIPI 静默拦截：前台窗口进程与提权状态）、list_runs（运行历史回查，每次运行一条、关窗不丢）、session_status（长驻脚本的存活与 CPU/内存/句柄，纯只读探针）。安全：/Validate 加载期会执行 #DllLoad 的 DllMain，现在写入临时脚本前先做 include/DllLoad 预检，挡住无沙箱代码执行。编辑器新增官方函数签名浮窗（复用随包 help-index.json）。子进程命令行加 /force，AI 运行的副本不再顶掉用户同名脚本。另含一批稳定性与防御修复：脚本文本读取加 64 MiB 上限、原子写临时名带进程号防多实例抢占。文档同步 DPI 字号换算 / 1px 线宽 / 控件灰底 / Edit 高度限制等 UI 限制，并补回调白名单纪律。",
-  "notes_en": "0.7.0: Milestone - three new read-only MCP intelligence tools let the AI inspect its own environment. check_input_target diagnoses UIPI silent input drops (foreground process + elevation); list_runs looks up run history (one record per run, survives window close); session_status reports liveness and CPU/memory/handles of resident scripts via a read-only probe. Security: --validate executes a DllMain via #DllLoad during script loading, so temp scripts are now preflighted for include/DllLoad before the kernel sees them, blocking unsandboxed code execution. The editor gains an official-function signature hover (reusing the shipped help-index.json). Child processes now pass /force so AI-launched copies no longer replace a user's same-named script. Also a batch of robustness fixes: a 64 MiB cap on script reads and pid-tagged atomic-write temp names to avoid multi-instance collisions. Docs synced with DPI font/1px-line/control-grey/Edit-height UI limits, plus an explicit callback allowlist rule.",
-  "url_gitee": "https://gitee.com/qiuzongman/AHKDeck/releases/download/0.7.0/AHKDeck_0.7.0.zip",
-  "url_github": "https://github.com/zongmanqiu/AHKDeck/releases/download/0.7.0/AHKDeck_0.7.0.zip"
+  "version": "0.7.1",
+  "published": "2026-12-10",
+  "notes": "0.7.1：修复打磨版，功能集合不变。修复 list_runs 同秒多会话排序错（session 号跨位时字符串比较会把旧会话排到新会话前，改为按数字比）；exe 文件属性补作者信息（Comments 写入作者与仓库地址）；随包《开发指南》同步副本追平脚本仓库真源（补 test/run.py 与 ui_static/check_codes 门禁等新规则）。另做了一轮文档与源码两两对照，版本链、MCP 参数、命令行开关、结构化报错、分组订阅等声明均确认有对应实现。门禁 29/29 全绿、0 跳过。",
+  "notes_en": "0.7.1: Maintenance release, no feature changes. Fixed list_runs ordering when several runs land in the same second (session ids were compared as strings, so a higher id could sort before an older one; now compared numerically); added author info to the exe version resource (Comments field); refreshed the bundled Development Guide to match its source of truth (test/run.py and the ui_static/check_codes gates). Also ran a docs-to-source cross-check: version chain, MCP parameters, CLI switches, structured diagnostics, grouping/subscriptions all have matching implementations. Gates 29/29 green, 0 skipped.",
+  "url_gitee": "https://gitee.com/qiuzongman/AHKDeck/releases/download/0.7.1/AHKDeck_0.7.1.zip",
+  "url_github": "https://github.com/zongmanqiu/AHKDeck/releases/download/0.7.1/AHKDeck_0.7.1.zip"
 }

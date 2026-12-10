@@ -2,6 +2,7 @@
 // Runs with cwd = .temp/runhistory_gate (ctest).
 
 #include "core/RunHistory.h"
+#include "core/TextFile.h"
 
 #include <windows.h>
 
@@ -82,6 +83,41 @@ int main()
 		Check(runs[1]["session"].AsInt() == 42, "older receipt present");
 	}
 
+	// Same-second runs must stay in time order across the session-number digit
+	// boundary. Whole-name reverse string sort used to put session 9 ahead of
+	// 10/11 ('9' > '1'); ListRuns must compare the session numerically.
+	{
+		ahkdeck::RunFields base = f;
+		base.durationMs = 5;
+		base.finished = true;
+		for (unsigned long id : { 9ul, 10ul, 11ul })
+		{
+			base.session = id;
+			const std::string leaf = ahkdeck::RunRecordLeaf(id, "20261210-164500");
+			const std::wstring path = dir + L"\\" + std::wstring(leaf.begin(), leaf.end());
+			std::string err;
+			ahkdeck::WriteTextDocument(path,
+				ahkdeck::BuildRunRecord(base, "2026-12-10T16:45:00.000").Dump() + "\n",
+				ahkdeck::TextEncoding::Utf8NoBom, false, nullptr, err);
+		}
+		const std::vector<ahkdeck::Json> runs = ahkdeck::ListRuns(dir, 20);
+		Check(runs.size() >= 3, "same-second receipts all read");
+		// The first three are the 16:45:00 group; 9/10/11 are newer than the
+		// 42/99 receipts written above (16:45:xx real stamp may interleave), so
+		// locate them by session id and assert their relative order.
+		int pos9 = -1, pos10 = -1, pos11 = -1;
+		for (size_t i = 0; i < runs.size(); ++i)
+		{
+			const long long s = runs[i]["session"].AsInt();
+			if (s == 9) pos9 = (int)i;
+			else if (s == 10) pos10 = (int)i;
+			else if (s == 11) pos11 = (int)i;
+		}
+		Check(pos11 >= 0 && pos10 >= 0 && pos9 >= 0, "9/10/11 all present");
+		Check(pos11 < pos10 && pos10 < pos9,
+			"same-second order newest-first by numeric session (11,10,9)");
+	}
+
 	// A bad run-*.jsonl is skipped, not fatal.
 	{
 		const std::wstring bad = dir + L"\\run-bad.jsonl";
@@ -94,7 +130,12 @@ int main()
 			CloseHandle(h);
 		}
 		const std::vector<ahkdeck::Json> runs = ahkdeck::ListRuns(dir, 20);
-		Check(runs.size() == 2, "bad file skipped");
+		// The bad file must not appear as a receipt; assert by content, not by
+		// total (other test blocks may have added valid receipts to this dir).
+		bool anyBad = false;
+		for (const auto &r : runs)
+			if (r["script"].AsString() == "not json") anyBad = true;
+		Check(!anyBad && runs.size() >= 2, "bad file skipped");
 		DeleteFileW(bad.c_str());
 	}
 

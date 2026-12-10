@@ -87,9 +87,46 @@ std::vector<Json> ListRuns(const std::wstring &aDir, size_t aLimit)
 	} while (FindNextFileW(h, &data));
 	FindClose(h);
 
-	// Newest first: the leaf name encodes YYYYMMDD-HHMMSS-<session>, so a
-	// reverse lexicographic sort is chronological without touching the FS.
-	std::sort(names.rbegin(), names.rend());
+	// Newest first. The leaf encodes <YYYYMMDD-HHMMSS>-<session>. The stamp is
+	// fixed-width so its lexicographic order is chronological, but the session
+	// suffix is a decimal number: a whole-name reverse string sort would put
+	// "...-9.jsonl" ahead of "...-10.jsonl" ('9' > '1') whenever two runs land
+	// in the same second and the id crosses a digit boundary. Compare the two
+	// parts separately, session numerically, so the order stays correct.
+	struct RunKey { std::wstring stamp; unsigned long long session; };
+	const auto parseKey = [](const std::wstring &aName) -> RunKey
+	{
+		const std::wstring prefix = L"run-";
+		const std::wstring ext = L".jsonl";
+		if (aName.size() <= prefix.size() + ext.size())
+			return RunKey{ std::wstring(), 0 };
+		const std::wstring core = aName.substr(
+			prefix.size(), aName.size() - prefix.size() - ext.size());
+		const size_t dash = core.rfind(L'-'); // stamp itself contains one '-'
+		if (dash == std::wstring::npos)
+			return RunKey{ core, 0 };
+		unsigned long long n = 0;
+		const std::wstring suffix = core.substr(dash + 1);
+		for (wchar_t c : suffix)
+		{
+			if (c < L'0' || c > L'9')
+			{
+				n = 0;
+				break;
+			}
+			n = n * 10 + (unsigned long long)(c - L'0');
+		}
+		return RunKey{ core.substr(0, dash), n };
+	};
+	std::sort(names.begin(), names.end(),
+		[&parseKey](const std::wstring &a, const std::wstring &b)
+		{
+			const RunKey ka = parseKey(a);
+			const RunKey kb = parseKey(b);
+			if (ka.stamp != kb.stamp)
+				return ka.stamp > kb.stamp;   // newer stamp first
+			return ka.session > kb.session;   // higher id first within a second
+		});
 	for (const auto &name : names)
 	{
 		if (out.size() >= aLimit)

@@ -5,6 +5,18 @@
 
 ---
 
+## 0.7.1（2026-12-10）
+
+**修复 / 打磨版：功能集合不变，修正一处排序 bug、补齐作者信息与随包文档。**
+
+- `list_runs` 同秒多会话排序错：记录文件名是 `run-YYYYMMDD-HHMMSS-<session>.jsonl`，原实现按整个文件名的反向字典序当时间序；同一秒内有多次运行且 session 号跨位（9→10）时，`"9" > "10"` 会把旧会话排到新的前面。改为 stamp 按字符串比、session 号按数字比，磁盘文件名格式不变（兼容历史记录）。`test_runhistory` 加确定性回归用例（同秒 9/10/11 必须返回 11,10,9）。
+- exe 版本资源补作者字段：`build/version_info.rc.in` 加 `Comments` 写入作者与仓库地址（rc 模板保持 ASCII-only，中文需 code-page pragma 故用拼音 + 仓库 owner）。此前 exe 文件属性里只有项目名/协议、无作者（关于框里一直有中文作者）。Windows VERSIONINFO 无独立 Author 字段，惯例用 Comments。
+- 随包《开发指南》同步副本追平真源：此前落后脚本仓库真源约 10 KB（缺 `test/run.py` / `ui_static.py` / `check_codes.py` 门禁、指令块等新规则）。按真源重同步，保留副本头部说明 + `README.md`/`LICENSE` 绝对链接两处定制，正文 607 行与真源逐行一致。
+- 文档 ↔ 源码两两对照：逐条核对 README、使用说明、MCP 接入、UI 规范等的功能声明与源码实现，版本链四处、`max_bytes`/`warnings` 等参数、命令行开关、结构化报错、分组/订阅行为均有对应实现，无虚报。
+- 门禁：4_build / 5_test 全绿，29/29、0 跳过。
+
+---
+
 ## 0.7.0（2026-11-30）
 
 **里程碑：新增 3 个只读 MCP 情报工具（AI 可自查运行环境）**
