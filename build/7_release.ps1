@@ -232,15 +232,35 @@ if (-not $remoteTag) {
     if ($LASTEXITCODE -ne 0) { Fail 'git push tag failed' }
 }
 
-# --- Gitee release (token only in request body / stdin config) --------------
-function ConvertTo-AsciiJson([string]$Text) {
-    # Gitee decodes API bodies as Latin-1: escape every non-ASCII code unit.
-    $sb = New-Object Text.StringBuilder
-    foreach ($ch in $Text.ToCharArray()) {
-        if ([int]$ch -lt 128) { [void]$sb.Append($ch) }
-        else { [void]$sb.Append(('\u{0:X4}' -f [int]$ch)) }
+# --- Gitee release (token only in curl config on stdin; body in a temp file) --
+# Why NOT ConvertTo-AsciiJson + Invoke-RestMethod: that hand-escaped every
+# non-ASCII char into a literal `\uXXXX` text before sending, and Gitee stored
+# those backslashes verbatim - the 0.7.0 release body shipped as a wall of
+# `\uFF08\u91CC...` mojibake. Send a UTF-8 JSON file via curl --data-binary
+# instead: curl forwards the bytes untouched and Gitee parses them as UTF-8.
+function Invoke-GiteeApiJson([string]$Method, [string]$Url, [string]$JsonBody,
+    [string]$Token) {
+    # The response is written to a FILE and read back as UTF-8: piping curl's
+    # UTF-8 stdout into PowerShell 5.1 decodes it as the console ANSI codepage
+    # (GBK), which corrupts the JSON and makes ConvertFrom-Json throw.
+    $id = [guid]::NewGuid().ToString('N')
+    $bodyFile = Join-Path $TempDir ('gitee_body_' + $id + '.json')
+    $respFile = Join-Path $TempDir ('gitee_resp_' + $id + '.json')
+    [IO.File]::WriteAllText($bodyFile, $JsonBody, (New-Object Text.UTF8Encoding($false)))
+    try {
+        $cfg = "url = `"$Url`"`n" +
+            "request = `"$Method`"`n" +
+            "header = `"Authorization: Bearer $Token`"`n" +
+            "header = `"Content-Type: application/json; charset=utf-8`"`n" +
+            "data-binary = `"@$($bodyFile -replace '\\','/')`"`n" +
+            "output = `"$($respFile -replace '\\','/')`"`n"
+        $cfg | & curl.exe -s -K -
+        if (-not (Test-Path $respFile)) { return '' }
+        return [IO.File]::ReadAllText($respFile, [Text.Encoding]::UTF8)
+    } finally {
+        Remove-Item -Force $bodyFile -ErrorAction SilentlyContinue
+        Remove-Item -Force $respFile -ErrorAction SilentlyContinue
     }
-    return $sb.ToString()
 }
 
 if ($Only -ne 'github' -and $giteeOwner -and -not $failures.Count) {
@@ -250,24 +270,28 @@ if ($Only -ne 'github' -and $giteeOwner -and -not $failures.Count) {
         $existing = Invoke-RestMethod -Method Get -Headers @{ Authorization = "Bearer $script:giteeToken" } `
             -Uri "$base/tags/$version" -TimeoutSec 30
     } catch { }
+    # Token goes in the curl config (stdin), never in the JSON body or argv.
+    if (-not $notes) { Fail 'release notes are empty; refuse to publish an empty body' }
     $bodyObj = @{
-        access_token = $script:giteeToken
         tag_name = $version
         name = "AHKDeck $version"
         target_commitish = $branch
         body = $notes
         prerelease = $false
     }
-    $ascii = ConvertTo-AsciiJson (ConvertTo-Json $bodyObj -Depth 8 -Compress)
+    $json = ConvertTo-Json $bodyObj -Depth 8 -Compress
     if ($existing -and $existing.id) {
-        $rel = Invoke-RestMethod -Method Patch -Uri "$base/$($existing.id)" `
-            -ContentType 'application/json' -Body $ascii -TimeoutSec 60
-        Info "Gitee release $($existing.id) updated"
+        $resp = Invoke-GiteeApiJson 'PATCH' "$base/$($existing.id)" $json $script:giteeToken
+        $rel = $resp | ConvertFrom-Json
+        if (-not $rel.id) { Fail ('Gitee release update failed: ' + $resp) }
+        else { Info "Gitee release $($rel.id) updated" }
     } else {
-        $rel = Invoke-RestMethod -Method Post -Uri $base `
-            -ContentType 'application/json' -Body $ascii -TimeoutSec 60
-        Info "Gitee release $($rel.id) created"
+        $resp = Invoke-GiteeApiJson 'POST' $base $json $script:giteeToken
+        $rel = $resp | ConvertFrom-Json
+        if (-not $rel.id) { Fail ('Gitee release create failed: ' + $resp) }
+        else { Info "Gitee release $($rel.id) created" }
     }
+    if (-not $rel.id) { $rel = @{ id = 0 } }
     $leaf = Split-Path -Leaf $zip
     # curl.exe reads the token from stdin config: it never appears in argv or
     # logs. Use curl.exe, NOT curl - PowerShell aliases curl to Invoke-WebRequest.
