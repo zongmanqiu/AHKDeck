@@ -8,7 +8,7 @@
 #
 #   1. the hint itself, and the fact that it distinguishes "there are no scripts
 #      at all" from "the filter hid every row". The browser's size() cannot tell
-#      those apart, so the call site must pass ScriptCount() - text, not pixels.
+#      those apart, so the call site must pass ShowNoScriptsHint() (active workspace + filter state) - text, not pixels.
 #   2. ScanScripts() creating <exe>\Scripts before it scans. Without it a zip
 #      that dropped the empty directory leaves the list empty forever and
 #      File > Open scripts folder does nothing.
@@ -27,8 +27,8 @@ function Find-Violations([string]$text) {
     $hits = @()
 
     # The call site: guarded by "no rows", argument is the SCRIPT COUNT.
-    if ($text -notmatch 'if\s*\(size\(\)\s*==\s*0\)\s*[\r\n\s]*DrawEmptyHint\(mOwner->ScriptCount\(\)\s*==\s*0\)') {
-        $hits += "ScriptBrowser::draw no longer calls DrawEmptyHint(mOwner->ScriptCount() == 0) inside if (size() == 0)"
+    if ($text -notmatch 'if\s*\(size\(\)\s*==\s*0\)\s*[\r\n\s]*DrawEmptyHint\(mOwner->ShowNoScriptsHint\(\)\)') {
+        $hits += "ScriptBrowser::draw no longer calls DrawEmptyHint(mOwner->ShowNoScriptsHint()) inside if (size() == 0)"
     }
 
     # Both sentences: an empty deck and an empty filter are different states.
@@ -53,7 +53,7 @@ if ($SelfTest) {
     $probe = @"
 	void draw() {
 		if (size() == 0)
-			DrawEmptyHint(mOwner->ScriptCount() == 0);
+			DrawEmptyHint(mOwner->ShowNoScriptsHint());
 	}
 	void DrawEmptyHint(bool aNoScriptsAtAll) {
 		fl_draw("还没有脚本", 0, 0, 1, 1, FL_ALIGN_CENTER);
@@ -78,14 +78,14 @@ if ($SelfTest) {
 	void ScanScripts() { CreateDirectoryW(scriptsDir.c_str(), nullptr); }
 "@
     if (@(Find-Violations $badCount).Count -lt 1) {
-        Write-Output "selftest: size() instead of ScriptCount() was NOT caught"
+        Write-Output "selftest: a raw size()/global-count hint instead of ShowNoScriptsHint() was NOT caught"
         exit 1
     }
 
     $badNoDir = @"
 	void draw() {
 		if (size() == 0)
-			DrawEmptyHint(mOwner->ScriptCount() == 0);
+			DrawEmptyHint(mOwner->ShowNoScriptsHint());
 	}
 	void DrawEmptyHint(bool aNoScriptsAtAll) {
 		fl_draw("还没有脚本", 0, 0, 1, 1, FL_ALIGN_CENTER);
@@ -101,7 +101,7 @@ if ($SelfTest) {
     $badOneSentence = @"
 	void draw() {
 		if (size() == 0)
-			DrawEmptyHint(mOwner->ScriptCount() == 0);
+			DrawEmptyHint(mOwner->ShowNoScriptsHint());
 	}
 	void DrawEmptyHint(bool aNoScriptsAtAll) {
 		fl_draw("没有匹配的脚本", 0, 0, 1, 1, FL_ALIGN_CENTER);
@@ -148,5 +148,5 @@ if ($violations.Count -gt 0) {
     exit 1
 }
 
-Write-Output "empty state: OK (hint driven by ScriptCount, both sentences present, Scripts created before scan)"
+Write-Output "empty state: OK (hint driven by active-workspace+filter state, both sentences present, Scripts created before scan)"
 exit 0

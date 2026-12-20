@@ -150,6 +150,18 @@ bool CrossesReparsePoint(const std::wstring &aCanonical, std::string &aError)
 	return false;
 }
 
+bool IsInsideAnyRoot(const AiScriptPolicy &aPolicy, const std::wstring &aLowerPath)
+{
+	for (const auto &root : aPolicy.roots)
+	{
+		std::wstring canonicalRoot;
+		std::string ignored;
+		if (Canonicalize(root, canonicalRoot, ignored) && EndsWithRoot(aLowerPath, Lowercase(canonicalRoot)))
+			return true;
+	}
+	return false;
+}
+
 } // namespace
 
 // m240/B5: exported so ScriptCatalog's manifest validator and the AI tools
@@ -177,14 +189,8 @@ bool IsReservedDeviceName(const std::string &aStem)
 bool IsInsideAiPolicy(const AiScriptPolicy &aPolicy, const std::wstring &aCanonical)
 {
 	const std::wstring lowerPath = Lowercase(NormalizeSlashes(aCanonical));
-
-	for (const auto &root : aPolicy.roots)
-	{
-		std::wstring canonicalRoot;
-		std::string ignored;
-		if (Canonicalize(root, canonicalRoot, ignored) && EndsWithRoot(lowerPath, Lowercase(canonicalRoot)))
-			return true;
-	}
+	if (IsInsideAnyRoot(aPolicy, lowerPath))
+		return true;
 	for (const auto &file : aPolicy.files)
 	{
 		std::wstring canonicalFile;
@@ -249,7 +255,36 @@ bool ResolveAiScriptPath(const AiScriptPolicy &aPolicy, const std::wstring &aReq
 		aCanonical.clear();
 		return false;
 	}
-	(void)aForWrite; // reads and writes share the same .ahk-only rule
+	if (aForWrite)
+	{
+		// m254-9: files is a snapshot of scripts seen during the scan. Writes
+		// may only reach a listed file that still exists as a plain file; a
+		// deleted or renamed entry must not let a stale whitelist create a new
+		// file outside the roots. New scripts are only allowed under roots.
+		const std::wstring lowerPath = Lowercase(NormalizeSlashes(aCanonical));
+		if (!IsInsideAnyRoot(aPolicy, lowerPath))
+		{
+			const DWORD attrs = GetFileAttributesW(aCanonical.c_str());
+			if (attrs == INVALID_FILE_ATTRIBUTES)
+			{
+				aError = "explicit script file does not exist; refusing to create a new file outside roots";
+				aCanonical.clear();
+				return false;
+			}
+			if (attrs & FILE_ATTRIBUTE_REPARSE_POINT)
+			{
+				aError = "the path crosses a reparse point (junction or symlink)";
+				aCanonical.clear();
+				return false;
+			}
+			if (attrs & FILE_ATTRIBUTE_DIRECTORY)
+			{
+				aError = "explicit script path is not a regular file";
+				aCanonical.clear();
+				return false;
+			}
+		}
+	}
 	return true;
 }
 

@@ -17,7 +17,8 @@ namespace ahkdeck
 struct AiScriptPolicy
 {
 	std::vector<std::wstring> roots; // directories the AI may create/edit scripts in
-	std::vector<std::wstring> files; // exact script files the user added to the library
+	std::vector<std::wstring> files; // exact existing script files the AI may address
+	std::vector<std::string> fileLabels; // optional parallel display labels for files
 };
 
 // aRequested may be relative (resolved against roots[0]) or absolute. When
