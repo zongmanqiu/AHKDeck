@@ -85,7 +85,7 @@ bool ValidateLeaf(const std::wstring &aCanonical, std::string &aError)
 
 	for (wchar_t c : leaf)
 	{
-		if (c < 0x20 || std::wcschr(L"<>:\"|?*", c) != nullptr)
+		if (c < 0x20 || std::wcschr(L"<>:\"|?*=", c) != nullptr)
 		{
 			aError = "the file name contains an invalid character";
 			return false;
@@ -96,7 +96,11 @@ bool ValidateLeaf(const std::wstring &aCanonical, std::string &aError)
 		aError = "the file name ends with a dot or space";
 		return false;
 	}
-	if (IsReservedName(leaf.substr(0, dot)))
+	// Windows treats a reserved device name as reserved through its first
+	// extension segment too (CON.foo.ahk is still the CON device), so test the
+	// stem before the FIRST dot rather than only the part before ".ahk".
+	const size_t firstDot = leaf.find(L'.');
+	if (IsReservedName(leaf.substr(0, firstDot == std::wstring::npos ? leaf.size() : firstDot)))
 	{
 		aError = "the file name is a reserved device name";
 		return false;

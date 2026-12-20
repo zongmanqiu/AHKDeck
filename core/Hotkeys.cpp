@@ -308,6 +308,15 @@ bool ParseHotkeyText(const std::string &aText, HotkeyScope aScope, unsigned int 
 		aError = "至少要一个修饰键（^ Ctrl、! Alt、+ Shift、# Win），或使用功能键（F1-F24、Del 等）";
 		return false;
 	}
+	if (mods == kHotkeyShift && key.size() == 1
+		&& ((key[0] >= 'a' && key[0] <= 'z') || (key[0] >= 'A' && key[0] <= 'Z')
+			|| (key[0] >= '0' && key[0] <= '9')))
+	{
+		// m254: Shift+letter/digit is normal typing. Allowing it inline while
+		// the dialog rejected it made every capital letter fire a global hotkey.
+		aError = "Shift+字母或数字会干扰正常打字，请加 Ctrl/Alt/Win 或使用其它键";
+		return false;
+	}
 
 	aMods = mods | (aScope == HotkeyScope::System ? kHotkeyNoRepeat : 0);
 	aVirtualKey = virtualKey;
@@ -356,13 +365,16 @@ std::wstring DefaultHotkeyPath()
 
 bool LoadHotkeys(const std::wstring &aPath, std::vector<HotkeyEntry> &aOut, std::string &aError)
 {
-	aOut.clear();
 	if (GetFileAttributesW(aPath.c_str()) == INVALID_FILE_ATTRIBUTES)
+	{
+		aOut.clear();
 		return true; // first run
+	}
 
 	TextDocument document;
 	if (!ReadTextDocument(aPath, document, aError))
-		return false;
+		return false; // m254: keep the caller's existing table on a failed read
+	std::vector<HotkeyEntry> loaded;
 
 	size_t begin = 0;
 	while (begin <= document.utf8.size())
@@ -371,16 +383,20 @@ bool LoadHotkeys(const std::wstring &aPath, std::vector<HotkeyEntry> &aOut, std:
 		if (end == std::string::npos)
 			end = document.utf8.size();
 
-		const std::string line = TrimText(document.utf8.substr(begin, end - begin));
+		// m254: keep the key name byte-exact (no TrimText on the whole line).
+		// A legal script leaf may start with a space; trimming the line used to
+		// reassign its binding to the short name on reload. Only the hotkey
+		// VALUE is trimmed, and a trailing CR needs no special case there.
+		const std::string line = document.utf8.substr(begin, end - begin);
 		const size_t equals = line.find('=');
-		if (!line.empty() && equals != std::string::npos)
+		if (equals != std::string::npos && equals > 0)
 		{
 			HotkeyEntry entry;
 			entry.name = line.substr(0, equals);
 			entry.hotkey = TrimText(line.substr(equals + 1));
 			// A hand-edited file may repeat a name: last one wins, like Save does.
 			bool replaced = false;
-			for (auto &existing : aOut)
+			for (auto &existing : loaded)
 			{
 				if (existing.name == entry.name)
 				{
@@ -390,13 +406,14 @@ bool LoadHotkeys(const std::wstring &aPath, std::vector<HotkeyEntry> &aOut, std:
 				}
 			}
 			if (!replaced)
-				aOut.push_back(std::move(entry));
+				loaded.push_back(std::move(entry));
 		}
 
 		if (end == document.utf8.size())
 			break;
 		begin = end + 1;
 	}
+	aOut = std::move(loaded);
 	return true;
 }
 

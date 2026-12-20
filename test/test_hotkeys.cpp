@@ -83,6 +83,21 @@ int main()
 		const Parsed plusEquals = Parse("^+=");
 		Check(plusEquals.ok && plusEquals.key == 0xBB /*VK_OEM_PLUS*/, "^+= -> Shift is a modifier, = is the key");
 		Check(plusEquals.canonical == "^+=", "^+= keeps its punctuation in the display form");
+
+		// m254: Shift+letter/digit alone is normal typing; rejected for BOTH
+		// scopes so the inline recorder and the dialog agree.
+		CheckError(Parse("+A"), "Shift", "Shift+letter is refused for a global hotkey");
+		CheckError(Parse("+1"), "Shift", "Shift+digit is refused for a global hotkey");
+		unsigned int menuMods = 0, menuKey = 0;
+		std::string menuCanonical, menuError;
+		Check(!ahkdeck::ParseMenuShortcut("+B", menuMods, menuKey, menuCanonical, menuError)
+			&& menuError.find("Shift") != std::string::npos,
+			"Shift+letter is refused for a menu shortcut too");
+		Check(!ahkdeck::ParseMenuShortcut("+2", menuMods, menuKey, menuCanonical, menuError)
+			&& menuError.find("Shift") != std::string::npos,
+			"Shift+digit is refused for a menu shortcut too");
+		Check(ahkdeck::ParseMenuShortcut("^+A", menuMods, menuKey, menuCanonical, menuError)
+			&& menuCanonical == "^+A", "Ctrl+Shift+A remains a valid binding");
 	}
 
 	// --- named keys keep the kernel's own spelling ----------------------------
@@ -158,6 +173,22 @@ int main()
 			"a script changing its own binding does not collide with itself");
 		Check(ahkdeck::OwnerOfHotkey(loaded, "other.ahk", "^!d").empty(), "a free hotkey reports no owner");
 		Check(ahkdeck::OwnerOfHotkey(loaded, "other.ahk", "^m") != "mouse-double.ahk", "^m (no Alt) is not ^!m");
+	}
+
+	// m254: a legal script leaf may start with a space; the key must survive a
+	// save/load round trip byte-exact instead of being trimmed onto another name.
+	{
+		const std::wstring spacePath = dir + L"\\leading-space.txt";
+		std::vector<ahkdeck::HotkeyEntry> entries;
+		ahkdeck::SetHotkeyEntry(entries, " leading.ahk", "^!l");
+		std::string error;
+		Check(ahkdeck::SaveHotkeys(spacePath, entries, error), "save a leading-space script key");
+		std::vector<ahkdeck::HotkeyEntry> loaded;
+		Check(ahkdeck::LoadHotkeys(spacePath, loaded, error), "load a leading-space script key");
+		Check(loaded.size() == 1 && loaded[0].name == " leading.ahk"
+			&& ahkdeck::HotkeyOf(loaded, " leading.ahk") == "^!l"
+			&& ahkdeck::HotkeyOf(loaded, "leading.ahk").empty(),
+			"leading-space key round-trips without being reassigned to the trimmed name");
 	}
 
 	// m090: one combo, one action - a duplicate clears the earlier row, and the
@@ -266,6 +297,18 @@ int main()
 		std::string error;
 		Check(ahkdeck::LoadHotkeys(dir + L"\\missing.txt", loaded, error), "missing file is not an error");
 		Check(loaded.empty(), "missing file yields an empty map");
+	}
+
+	// m254: a failed read must not erase the bindings already in memory.
+	{
+		const std::wstring failPath = dir + L"\\load-fail-directory";
+		CreateDirectoryW(failPath.c_str(), nullptr);
+		std::vector<ahkdeck::HotkeyEntry> loaded;
+		loaded.push_back({"keep.ahk", "^!k"});
+		std::string error;
+		Check(!ahkdeck::LoadHotkeys(failPath, loaded, error)
+			&& loaded.size() == 1 && ahkdeck::HotkeyOf(loaded, "keep.ahk") == "^!k",
+			"failed load preserves the previously loaded hotkey table");
 	}
 
 	// Default path: the override wins so the UI gate never touches real bindings.

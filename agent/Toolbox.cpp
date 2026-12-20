@@ -266,7 +266,8 @@ struct EditorRunPath
 };
 
 EditorRunPath ResolveEditorRunPath(const std::wstring &aRealPath,
-	const std::string &aText, const std::wstring &aTempDir)
+	const std::string &aText, const std::wstring &aTempDir,
+	const std::wstring &aManagedRoot)
 {
 	if (!aRealPath.empty())
 	{
@@ -274,15 +275,21 @@ EditorRunPath ResolveEditorRunPath(const std::wstring &aRealPath,
 		std::string readError;
 		if (ReadTextDocument(aRealPath, disk, readError) && disk.utf8 == aText)
 			return {aRealPath, "real"};
-		const size_t slash = aRealPath.find_last_of(L"\\/");
-		if (slash != std::wstring::npos)
+		const std::wstring prefix = aManagedRoot.empty() ? std::wstring() : aManagedRoot + L"\\";
+		const bool inManagedRoot = !prefix.empty() && aRealPath.size() > prefix.size()
+			&& _wcsnicmp(aRealPath.c_str(), prefix.c_str(), prefix.size()) == 0;
+		if (inManagedRoot)
 		{
 			// m240/B1+B2: pid in the leaf. Two --mcp-stdio instances coexist
 			// by design and share one Scripts\ directory; without the pid both
 			// would write (and run) the same preview file. The fixed leaf was
 			// also reachable by a user script of the same name.
-			return {aRealPath.substr(0, slash) + L"\\AHKDeck-preview-"
-				+ std::to_wstring(GetCurrentProcessId()) + L".ahk", "sibling"};
+			// m254: an EXTERNAL workspace must stay user-owned: unsaved edits
+			// never create AHKDeck-preview-*.ahk inside it; they run from temp.
+			const size_t slash = aRealPath.find_last_of(L"\\/");
+			if (slash != std::wstring::npos)
+				return {aRealPath.substr(0, slash) + L"\\AHKDeck-preview-"
+					+ std::to_wstring(GetCurrentProcessId()) + L".ahk", "sibling"};
 		}
 	}
 	// m240/B1: same uniqueness for the no-editor temp copy.
@@ -778,8 +785,10 @@ void Toolbox::SetPolicy(const AiScriptPolicy &aPolicy)
 	{
 		// A changed workspace set or label order invalidates previously issued
 		// ids; the next list_scripts call rebuilds the table from the new policy.
+		// Keep mNextScriptId monotonic so an old id is never silently reused for
+		// a different script after the rebind.
+		++mPolicyGeneration;
 		mScripts.clear();
-		mNextScriptId = 1;
 	}
 }
 
@@ -808,11 +817,13 @@ void Toolbox::RefreshScripts()
 	std::vector<std::wstring> roots;
 	std::vector<std::wstring> files;
 	std::vector<std::string> fileLabels;
+	std::uint64_t generation = 0;
 	{
 		std::lock_guard<std::mutex> lock(mScriptsMutex);
 		roots = mPolicy.roots;
 		files = mPolicy.files;
 		fileLabels = mPolicy.fileLabels;
+		generation = mPolicyGeneration;
 	}
 
 	// Built off to the side and swapped in under the lock: list_scripts runs on
@@ -872,11 +883,26 @@ void Toolbox::RefreshScripts()
 		});
 
 	std::lock_guard<std::mutex> lock(mScriptsMutex);
-	int next = 1;
+	if (generation != mPolicyGeneration)
+		return; // policy changed while we were enumerating; old table is already cleared
+	// Preserve the id of every script that was already in the table. Only
+	// genuinely new paths take a fresh monotonic id. This keeps a previously
+	// returned Sx pointing at the same file across list_scripts calls, even when
+	// other scripts are inserted, renamed or removed.
 	for (auto &entry : found)
-		entry.id = "S" + std::to_string(next++);
+	{
+		for (const ScriptEntry &old : mScripts)
+		{
+			if (SamePathI(old.path, entry.path))
+			{
+				entry.id = old.id;
+				break;
+			}
+		}
+		if (entry.id.empty())
+			entry.id = NewScriptId();
+	}
 	mScripts = std::move(found);
-	mNextScriptId = next;
 }
 
 int Toolbox::FindScriptById(const std::string &aId) const
@@ -1328,7 +1354,13 @@ std::string Toolbox::Call(const std::string &aName, const std::string &aArgument
 	if (aName == "patch_editor")
 		return ToolPatchEditor(args);
 	if (aName == "write_script")
-		return ToolWriteScript(args); // internal only: not in Definitions() since m056
+	{
+		// m254: not in Definitions() and unreachable over a normal MCP session;
+		// only the explicit mcp_gate opt-in lets its boundary tests run it.
+		if (!mInternalWriteScript.load())
+			return ErrorResult("未知工具: " + aName).Dump();
+		return ToolWriteScript(args);
+	}
 	if (aName == "run_editor")
 		return ToolRunEditor(args);
 	if (aName == "run_script")
@@ -1405,6 +1437,7 @@ std::string Toolbox::ToolReadScript(const Json &aArgs)
 	std::wstring path;
 	std::string id;
 	std::string display;
+	AiScriptPolicy policy;
 	{
 		std::lock_guard<std::mutex> lock(mScriptsMutex);
 		const int index = FindScriptById(aArgs["script"].AsString());
@@ -1413,6 +1446,17 @@ std::string Toolbox::ToolReadScript(const Json &aArgs)
 		path = mScripts[(size_t)index].path;
 		id = mScripts[(size_t)index].id;
 		display = mScripts[(size_t)index].display;
+		policy = mPolicy;
+	}
+	// m254: the id table is a snapshot. Re-check the path against the copied
+	// live policy so a removed workspace or a swapped reparse point cannot be
+	// read through a stale id.
+	{
+		std::wstring checked;
+		std::string policyError;
+		if (!ResolveAiScriptPath(policy, path, false, checked, policyError))
+			return ErrorResult("拒绝读取: " + policyError).Dump();
+		path = std::move(checked);
 	}
 
 	TextDocument document;
@@ -1910,7 +1954,8 @@ std::string Toolbox::ToolRunEditor(const Json &aArgs)
 
 	const std::wstring tempDir = AppTempDir(kTempWork);
 	const std::wstring realPath = mEditorPath ? mEditorPath() : std::wstring();
-	const EditorRunPath target = ResolveEditorRunPath(realPath, text, tempDir);
+	const std::wstring managedRoot = ExeDirectoryForTools() + L"\\Scripts";
+	const EditorRunPath target = ResolveEditorRunPath(realPath, text, tempDir, managedRoot);
 	const std::wstring path = target.path;
 	StopCopiesOf(engine, path);
 	std::size_t written = 0;
@@ -2016,6 +2061,7 @@ std::string Toolbox::ToolRunScript(const Json &aArgs)
 {
 	std::wstring path;
 	std::string display;
+	AiScriptPolicy policy;
 	{
 		std::lock_guard<std::mutex> lock(mScriptsMutex);
 		const int index = FindScriptById(aArgs["script"].AsString());
@@ -2023,6 +2069,14 @@ std::string Toolbox::ToolRunScript(const Json &aArgs)
 			return ErrorResult("没有这个脚本 id（先调用 list_scripts）").Dump();
 		path = mScripts[(size_t)index].path;
 		display = mScripts[(size_t)index].display;
+		policy = mPolicy;
+	}
+	{
+		std::wstring checked;
+		std::string policyError;
+		if (!ResolveAiScriptPath(policy, path, true, checked, policyError))
+			return ErrorResult("拒绝运行: " + policyError).Dump();
+		path = std::move(checked);
 	}
 
 	Engine &engine = Engine::Instance();

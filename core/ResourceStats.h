@@ -100,7 +100,11 @@ public:
 	ResourceSampler &operator=(const ResourceSampler &) = delete;
 
 	ResourceSample Sample();
-	ResourceSnapshot SampleWithChildren(const std::vector<uint32_t> &aChildPids = {});
+	// aCollectThreadCounts=false skips the system-wide Toolhelp thread snapshot
+	// for the UI, which never displays thread/handle counts; --stats keeps the
+	// default true so its diagnosis fields stay complete.
+	ResourceSnapshot SampleWithChildren(const std::vector<uint32_t> &aChildPids = {},
+		bool aCollectThreadCounts = true);
 
 private:
 	void *mQuery = nullptr;      // PDH_HQUERY

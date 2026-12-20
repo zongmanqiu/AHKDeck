@@ -480,7 +480,7 @@ int main()
 			"ValidateGroupName strips a trailing ASCII space and outputs the trimmed name");
 		const char *invalidNames[] = {
 			"", " \t ", ".", "..", "..\\x", "a/b", "a:b", "a?b", "tail.", "tail .",
-			"a*b", "a\"b", "a<b", "a>b", "a|b", "a\\b", "bad\x01name", "bad\x7Fname"
+			"a*b", "a\"b", "a<b", "a>b", "a|b", "a\\b", "a=b", "bad\x01name", "bad\x7Fname"
 		};
 		bool invalidOk = true;
 		for (const char *name : invalidNames)
@@ -855,6 +855,18 @@ int main()
 	Check(stillC >= 0 && SamePath(ws.Items()[(size_t)stillC].path, wsC)
 		&& ws.Items()[(size_t)stillC].alias == "wsC", "other workspaces are untouched");
 
+	// The relocated workspace kept idA (derived from the old path). Adding the
+	// vacated original path must get a suffixed id instead of being refused as
+	// an "id conflict" with that relocated record.
+	Workspace oldPathAgain;
+	error = "stale";
+	Check(ws.AddLocal(wsA, scriptsRoot, tempRoot, &oldPathAgain, &error) && error.empty()
+		&& oldPathAgain.id == idA + "-2" && SamePath(oldPathAgain.path, wsA),
+		"re-adding the old path after Relocate gets a suffixed id, not an id conflict");
+	Check(ws.Find(idA + "-2") >= 0 && ws.Find(idA) >= 0
+		&& SamePath(ws.Items()[(size_t)ws.Find(idA)].path, wsB),
+		"relocated workspace and re-added old path are both stored under distinct ids");
+
 	// --- remove, stable ids, defaults on re-add ----------------------------
 	const size_t beforeRemove = ws.Items().size();
 	Check(ws.Remove(idC) && ws.Find(idC) < 0 && ws.Items().size() == beforeRemove - 1,
@@ -1180,14 +1192,14 @@ int main()
 			"a file name that cannot be encoded losslessly as UTF-8 is skipped, not returned with replacement characters");
 	}
 	else
-		std::printf("skip invalid UTF-16 file-name fixture (filesystem refused the name)\n");
+		std::printf("AHKDECK_SKIP: invalid UTF-16 file-name fixture (filesystem refused the name)\n");
 	if (linkMade)
 	{
 		Check(scan.groups.end() == std::find(scan.groups.begin(), scan.groups.end(), "LinkGroup"),
 			"a reparse-point directory under the root is not a group");
 	}
 	else
-		std::printf("skip reparse-point subdirectory check (junction not supported here)\n");
+		std::printf("AHKDECK_SKIP: reparse-point subdirectory check (junction not supported here)\n");
 	if (linkRootMade)
 	{
 		const WorkspaceScan linkRootScan = Workspaces::ScanDirectory(scanLinkRoot);
@@ -1197,7 +1209,7 @@ int main()
 			"a reparse-point root is refused with an error and yields no rows");
 	}
 	else
-		std::printf("skip reparse-point root check (junction not supported here)\n");
+		std::printf("AHKDECK_SKIP: reparse-point root check (junction not supported here)\n");
 	Check(scan.groups.end() == std::find(scan.groups.begin(), scan.groups.end(), "tool")
 		&& scan.groups.end() == std::find(scan.groups.begin(), scan.groups.end(), "manual"),
 		"folders matching root script stems are attachments, not groups");

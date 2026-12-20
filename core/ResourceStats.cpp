@@ -85,24 +85,38 @@ std::map<uint32_t, uint32_t> ThreadsByPid(const std::set<uint32_t> &aPids)
 bool GpuByPid(PDH_HCOUNTER aCounter, const std::vector<uint32_t> &aPids,
 	std::map<uint32_t, double> &aOut)
 {
+	// Counter existence was established when PdhAddEnglishCounterW succeeded.
+	// Individual PDH collections are transiently unformattable: the very first
+	// collect has no previous sample (PDH_INVALID_DATA), and an idle machine can
+	// temporarily expose no GPU Engine instances (PDH_NO_DATA / size==0). Those
+	// mean "no reading this beat = 0%", NOT "this machine has no GPU counter".
+	// Returning false on them made the status bar's GPU segment flicker on/off,
+	// so once the counter exists always succeed with zeros as the baseline.
+	std::set<uint32_t> wanted(aPids.begin(), aPids.end());
+	wanted.insert((uint32_t)GetCurrentProcessId());
+	for (uint32_t pid : wanted)
+		aOut[pid] = 0.0;
+
 	DWORD size = 0;
 	DWORD count = 0;
 	PDH_STATUS status = PdhGetFormattedCounterArrayW(aCounter, PDH_FMT_DOUBLE,
 		&size, &count, nullptr);
 	if (status != PDH_MORE_DATA || size == 0)
-		return false;
-
-	std::vector<BYTE> buffer(size);
-	PPDH_FMT_COUNTERVALUE_ITEM_W items =
-		reinterpret_cast<PPDH_FMT_COUNTERVALUE_ITEM_W>(buffer.data());
-	status = PdhGetFormattedCounterArrayW(aCounter, PDH_FMT_DOUBLE, &size, &count, items);
+		return true;
+	std::vector<BYTE> buffer;
+	PPDH_FMT_COUNTERVALUE_ITEM_W items = nullptr;
+	for (int attempt = 0; attempt < 2; ++attempt)
+	{
+		buffer.assign(size, 0);
+		items = reinterpret_cast<PPDH_FMT_COUNTERVALUE_ITEM_W>(buffer.data());
+		status = PdhGetFormattedCounterArrayW(aCounter, PDH_FMT_DOUBLE, &size, &count, items);
+		if (status == ERROR_SUCCESS)
+			break;
+		if (status != PDH_MORE_DATA)
+			return true; // transient formatting failure: keep the GPU segment at 0%
+	}
 	if (status != ERROR_SUCCESS)
-		return false;
-
-	std::set<uint32_t> wanted(aPids.begin(), aPids.end());
-	wanted.insert((uint32_t)GetCurrentProcessId());
-	for (uint32_t pid : wanted)
-		aOut[pid] = 0.0;
+		return true;
 	for (DWORD i = 0; i < count; ++i)
 	{
 		const wchar_t *name = items[i].szName;
@@ -317,7 +331,8 @@ ResourceSample ResourceSampler::Sample()
 	return SampleWithChildren(std::vector<uint32_t>{}).host;
 }
 
-ResourceSnapshot ResourceSampler::SampleWithChildren(const std::vector<uint32_t> &aChildPids)
+ResourceSnapshot ResourceSampler::SampleWithChildren(const std::vector<uint32_t> &aChildPids,
+	bool aCollectThreadCounts)
 {
 	ResourceSnapshot snapshot;
 	// GetTickCount64 is monotonic and costs nothing; a wall clock that jumps
@@ -341,11 +356,17 @@ ResourceSnapshot ResourceSampler::SampleWithChildren(const std::vector<uint32_t>
 		return it == gpu.end() ? 0.0 : it->second;
 	};
 
-	// Threads: one snapshot for the host plus every requested child.
-	std::set<uint32_t> wanted(aChildPids.begin(), aChildPids.end());
+	// Threads: one snapshot for the host plus every requested child. The UI
+	// passes false because FormatResources never shows thread counts; that
+	// avoids a system-wide thread walk on every status/resource beat.
 	const uint32_t hostPid = (uint32_t)GetCurrentProcessId();
-	wanted.insert(hostPid);
-	const std::map<uint32_t, uint32_t> threads = ThreadsByPid(wanted);
+	std::map<uint32_t, uint32_t> threads;
+	if (aCollectThreadCounts)
+	{
+		std::set<uint32_t> wanted(aChildPids.begin(), aChildPids.end());
+		wanted.insert(hostPid);
+		threads = ThreadsByPid(wanted);
+	}
 	auto threadsOf = [&](uint32_t pid) -> uint32_t {
 		auto it = threads.find(pid);
 		return it == threads.end() ? 0u : it->second;

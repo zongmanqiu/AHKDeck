@@ -115,6 +115,8 @@ int main()
 	Check(!ahkdeck::ResolveAiScriptPath(policy, L"notes.txt", true, canonical, error), "non-.ahk denied");
 	Check(!ahkdeck::ResolveAiScriptPath(policy, L"evil.ahk.txt", true, canonical, error), "double extension denied");
 	Check(!ahkdeck::ResolveAiScriptPath(policy, L"CON.ahk", true, canonical, error), "reserved device name denied");
+	Check(!ahkdeck::ResolveAiScriptPath(policy, L"CON.foo.ahk", true, canonical, error),
+		"reserved device name with an extra extension segment is still denied");
 	// Windows' GetFullPathNameW strips a trailing dot, so this either resolves to
 	// "trailing.ahk" or is rejected - both are safe; it must never keep a trailing dot.
 	{

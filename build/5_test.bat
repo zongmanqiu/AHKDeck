@@ -107,6 +107,22 @@ if !ERRORLEVEL! neq 0 (
     if not "!AHKDECK_CHAINED!"=="1" pause
     exit /b 1
 )
+REM ---- gate: raw F-key fallbacks require no modifiers (m254) ----------------
+REM Alt+F6 still reports key FL_F+6; an unguarded fallback restarted the
+REM selected script even though that combination was never registered.
+echo   checking plain function-key fallback modifiers (m254)...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%MAIN_DIR%\test\ui_gate\check_plain_function_keys.ps1" -SelfTest
+if !ERRORLEVEL! neq 0 (
+    echo   [ERROR] the plain-F-key gate cannot catch its own bad sample
+    if not "!AHKDECK_CHAINED!"=="1" pause
+    exit /b 1
+)
+powershell -NoProfile -ExecutionPolicy Bypass -File "%MAIN_DIR%\test\ui_gate\check_plain_function_keys.ps1" -Root "%PROJECT_ROOT%"
+if !ERRORLEVEL! neq 0 (
+    echo   [ERROR] a modified function-key combination leaks into a bare F-key fallback
+    if not "!AHKDECK_CHAINED!"=="1" pause
+    exit /b 1
+)
 echo.
 
 if not exist "%BUILD_DIR%\CMakeCache.txt" (
