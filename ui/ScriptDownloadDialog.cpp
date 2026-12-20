@@ -805,7 +805,7 @@ void ScriptDownloadDialog::OnRowAction(int aIndex)
 		RebuildView();
 		if (overwrite)
 		{
-			SetStatus("本机脚本可能被改过；再点「确认」将先停止运行中的该脚本，旧版留作 .old",
+			SetStatus("本机脚本可能被改过；再点「确认」将先停止运行中的该脚本并替换（包安装的旧文件移入 temp\\deleted）",
 				true);
 		}
 		else

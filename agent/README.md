@@ -2,7 +2,7 @@
 
 一句话：**工具的唯一定义处**。谁驱动这 23 个工具都行，实现与清单只有一份。
 
-> **0.8.0 工作区口径**：`DeckWindow::RefreshMcpPolicy()` 把默认根目录放在 `roots`，把分组后的默认脚本和全部已接入且启用的外部工作区现有脚本放入精确 `files`，并用 `fileLabels` 提供「工作区 / 相对路径」显示名。`Toolbox::RefreshScripts()` 只对默认根做平铺枚举，不调用旧布局迁移，也不递归外部工作区；`SetPolicy` 在路径集合或显示标签变化时作废旧编号（标签参与排序，别名改变可能重排 ID）。对已接入且启用的外部现有脚本，**公开 MCP 只能按短期 id 列出（`list_scripts`）、读取（`read_script`）与运行（`run_script`）**；不能按名称在外部目录创建、重命名或删除文件，也没有按 id 写外部脚本的公开工具（`write_script` 不在公开 `tools/list`）。修改外部脚本内容只有两条路：用户已在编辑器打开该文件，公开的 `edit_editor` / `patch_editor` 只改编辑区、由用户保存；或由宿主内部调用 `write_script(script=id)`。`write_script` 对只命中 `policy.files` 的外部路径现在也要求文件当前存在且是普通文件，磁盘上已删除或改名后、重新扫描前的旧路径不能再被写成新文件。
+> **0.8.1 工作区口径**：`DeckWindow::RefreshMcpPolicy()` 把默认根目录放在 `roots`，把分组后的默认脚本和全部已接入且启用的外部工作区现有脚本放入精确 `files`，并用 `fileLabels`（取自统一的 `WorkspaceLabel()`，不显示绝对路径）提供「工作区 / 相对路径」显示名。`Toolbox::RefreshScripts()` 只对默认根做平铺枚举，不调用旧布局迁移，也不递归外部工作区；`RefreshScripts()` 带策略代际校验，枚举期间策略发生变化时丢弃旧表不提交。`SetPolicy` 在路径集合或显示标签变化时递增 `mPolicyGeneration`、清空 ID 表并作废旧编号（标签参与排序，别名改变可能重排）；脚本 ID 在进程内单调分配（`S1`…，计数器不回卷），刷新时按路径保留旧 ID——新增、删除、重排不会把已返回的 `Sx` 指向另一个脚本。对已接入且启用的外部现有脚本，**公开 MCP 只能按短期 id 列出（`list_scripts`）、读取（`read_script`）与运行（`run_script`）**；不能按名称在外部目录创建、重命名或删除文件，也没有按 id 写外部脚本的公开工具（`write_script` 不在公开 `tools/list`）。`read_script` / `run_script` 使用 ID 表路径前会复制当前策略重新校验（停用工作区、外部路径变成重解析点、文件已消失等均拒绝）。修改外部脚本内容的公开途径只有：用户已在编辑器打开该文件，公开的 `edit_editor` / `patch_editor` 只改编辑区、由用户保存。`write_script` 仍只是内部测试分支：普通 MCP 会话调用返回未知工具，只有宿主以环境变量 `AHKDECK_ALLOW_INTERNAL_WRITE_SCRIPT=1` 启动时才开放（供 `test/mcp_gate` 越界/写入回归）；它的 `script=id` 与 `name` 都经当前 `AiPolicy` 校验，对只命中 `policy.files` 的外部路径要求文件当前存在且是普通文件（磁盘上已删除或改名的旧路径、旧 id 不能再被写成新文件）。
 
 ```
 Toolbox     23 个工具 + 中性工具定义（ToolDef）；线程安全；只经 core/AiPolicy 落盘
@@ -46,13 +46,21 @@ m065 把那个循环删了：模型、重试、上下文管理交给外部 MCP �
   `RefreshMcpPolicy()` 放进策略的精确 `files`，随宿主扫描/工作区变化更新，不靠 `list_scripts` 递归外部目录。
 - `edit_editor` 只写编辑区、不落盘；它把内容投回 UI 线程应用，并等一拍，
   保证紧随其后的 `run_editor` 跑的是刚写进去的文本，不是上一拍的旧缓冲。
-- `write_script`（落盘）**不在对外清单里**，只作为内部分支保留（`test/mcp_gate` 拿它验越界拒绝）：
-  越界路径（`..`、盘符外、非 `.ahk`、设备名、备用数据流）一律拒绝；按名称新建只允许默认 `Scripts\`；
-  内部按 `script=id` 与按 `name` 写外部脚本都会用当前策略重新校验路径：仅命中 `policy.files` 的路径必须
-  当前存在且是普通文件——文件在磁盘上被删除或改名后，重新扫描前的旧路径与旧 id 都不能再被写成新文件。公开 MCP 没有按 id 写外部脚本的工具，
-  外部脚本内容的修改见上文「工作区口径」。
+- `write_script`（落盘）**不在对外清单里**，普通 MCP 会话 `tools/call write_script` 返回未知工具；
+  只有宿主以环境变量 `AHKDECK_ALLOW_INTERNAL_WRITE_SCRIPT=1` 启动时才开放该内部测试分支（`test/mcp_gate`
+  用它跑越界与写入回归，普通启动不暴露）。越界路径（`..`、盘符外、非 `.ahk`、设备名、备用数据流）
+  一律拒绝；按名称新建只允许默认 `Scripts\`；`script=id` 与 `name` 两种写入都用当前策略重新校验解析后
+  的目标：仅命中 `policy.files` 的路径必须当前存在且是普通文件——文件在磁盘上被删除或改名后，
+  重新扫描前的旧路径与旧 id 都不能再被写成新文件。公开 MCP 没有按 id 写外部脚本的工具，外部脚本内容
+  的修改见上文「工作区口径」。
+- `run_editor` 预览：已保存且未改的脚本仍直接跑真实文件；有未保存编辑时，内置默认 `Scripts\` 可在同目录
+  写 `AHKDECK-preview-<pid>.ahk` 兄弟副本运行（脚本列表与 ID 表跳过该前缀），但外部工作区脚本绝不在
+  外部目录写预览文件，改跑 `temp` 下的预览副本；运行完成的临时副本会删除。
 - 常驻脚本：`run_editor`/`run_script` 超时后回 `state:"running"` + 会话号，
   由调用方 `stop_script`。"跑通"的结构化 verdict 归 m062。
+- MCP 启动的会话与脚本行关联：`run_script` 在工具线程直接启动会话，不经过 `DeckWindow::StartPath()`；
+  UI 的 `TrackSessions()` 首次在快照里发现该会话且它尚未结束时，会按路径 `FindScript(session.path)` 把
+  `session` 回填到对应脚本行，之后资源列、运行态与组头运行计数随该会话正常更新，不会出现“脚本在跑但行上没显示”。
 - 写入回执（m101）：`edit_editor` / `write_script` 返回 `changed`、`lines_before`、
   `lines_after`、`first_changed_line`、`last_changed_line`（公共前缀/后缀逐行比较），
   调用方只重读改动的那几行即可。

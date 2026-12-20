@@ -56,6 +56,7 @@
 #include <FL/Fl_Choice.H>
 #include <FL/Fl_Double_Window.H>
 #include <FL/Fl_Input.H>
+#include <FL/Fl_Image_Surface.H>
 #include <FL/fl_draw.H>
 #include <FL/Fl_Light_Button.H>
 #include <FL/Fl_Menu_Bar.H>
@@ -415,12 +416,59 @@ int FltkShortcutFromAhk(const std::string &aText)
 		out |= FL_META;
 	if (key >= 'A' && key <= 'Z')
 		out |= (mods & kHotkeyShift) ? (int)key : (int)(key - 'A' + 'a');
-	else if (key >= 0x70 && key <= 0x7B) // VK_F1 .. VK_F12
-		out |= (int)(FL_F + 1 + (key - 0x70));
-	else if (key == 0x2E) // VK_DELETE
-		out |= FL_Delete;
-	else
+	else if (key >= '0' && key <= '9')
 		out |= (int)key;
+	else if (key >= 0x70 && key <= 0x7F) // VK_F1 .. VK_F16 (FLTK's window table stops at F16)
+		out |= (int)(FL_F + 1 + (key - 0x70));
+	else if (key == 0x0D)
+		out |= FL_Enter;
+	else if (key == 0x09)
+		out |= FL_Tab;
+	else if (key == 0x08)
+		out |= FL_BackSpace;
+	else if (key == 0x1B)
+		out |= FL_Escape;
+	else if (key == 0x20)
+		out |= ' ';
+	else if (key == 0x2D)
+		out |= FL_Insert;
+	else if (key == 0x2E)
+		out |= FL_Delete;
+	else if (key == 0x24)
+		out |= FL_Home;
+	else if (key == 0x23)
+		out |= FL_End;
+	else if (key == 0x21)
+		out |= FL_Page_Up;
+	else if (key == 0x22)
+		out |= FL_Page_Down;
+	else if (key == 0x25)
+		out |= FL_Left;
+	else if (key == 0x27)
+		out |= FL_Right;
+	else if (key == 0x26)
+		out |= FL_Up;
+	else if (key == 0x28)
+		out |= FL_Down;
+	else
+	{
+		// VK_OEM_* punctuation follows FLTK's Windows layout conversion table.
+		switch (key)
+		{
+		case 0xBA: out |= ';'; break;
+		case 0xBB: out |= '='; break;
+		case 0xBC: out |= ','; break;
+		case 0xBD: out |= '-'; break;
+		case 0xBE: out |= '.'; break;
+		case 0xBF: out |= '/'; break;
+		case 0xC0: out |= '`'; break;
+		case 0xDB: out |= '['; break;
+		case 0xDC: out |= '\\'; break;
+		case 0xDD: out |= ']'; break;
+		case 0xDE: out |= '\''; break;
+		default: return 0; // unsupported menu shortcut: never store a dead binding
+		}
+	}
 	return out;
 }
 
@@ -795,7 +843,7 @@ static const int kColumnSortKey[7] = { 2, 3, 4, 5, 0, 1, 6 };
 // the wider one it needs for "Ctrl+Alt+F". Indexed by DeckColumn.
 static constexpr int kColumnFloor[kDeckColumnCount] = { 0, 56, 56, 56, 56, 56, 56, 72 };
 
-static void DrawGear(int aCx, int aCy, int aRadius, Fl_Color aColor)
+static void DrawGearVector(int aCx, int aCy, int aRadius, Fl_Color aColor)
 {
 	fl_color(aColor);
 	fl_line_style(FL_SOLID, 2);
@@ -811,6 +859,48 @@ static void DrawGear(int aCx, int aCy, int aRadius, Fl_Color aColor)
 	}
 	fl_line_style(FL_SOLID, 1);
 	fl_arc(aCx - 2, aCy - 2, 4, 4, 0, 360);
+}
+
+// m256: a row repaint used to stroke nine GDI arcs/lines per gear, costing
+// several times more than all other row painting together. Rasterise the very
+// same vector glyph once per (radius, colour, background) and blit it after.
+struct GearIcon
+{
+	int radius;
+	Fl_Color color;
+	Fl_Color background;
+	int extent;
+	Fl_RGB_Image *image;
+};
+
+static void DrawGear(int aCx, int aCy, int aRadius, Fl_Color aColor, Fl_Color aBackground)
+{
+	static std::vector<GearIcon> cache;
+	const GearIcon *icon = nullptr;
+	for (const GearIcon &entry : cache)
+		if (entry.radius == aRadius && entry.color == aColor && entry.background == aBackground)
+		{
+			icon = &entry;
+			break;
+		}
+	if (!icon)
+	{
+		// Radius + 3 for the teeth, plus the 2px stroke and a transparent-free
+		// 1px margin around it. The surface is opaque and matches the cell's
+		// fill, so the blit stays invisible on every row state that draws it.
+		const int extent = aRadius + 5;
+		const int side = extent * 2 + 1;
+		Fl_Image_Surface surface(side, side);
+		Fl_Surface_Device::push_current(&surface);
+		fl_color(aBackground);
+		fl_rectf(0, 0, side, side);
+		DrawGearVector(extent, extent, aRadius, aColor);
+		Fl_Surface_Device::pop_current();
+		GearIcon entry{aRadius, aColor, aBackground, extent, surface.image()};
+		cache.push_back(entry);
+		icon = &cache.back();
+	}
+	icon->image->draw(aCx - icon->extent, aCy - icon->extent);
 }
 
 // m077: the one alert red now lives in Theme.cpp (m071), next to its siblings.
@@ -829,7 +919,7 @@ public:
 	void draw() override
 	{
 		Fl_Box::draw();
-		DrawGear(x() + w() / 2, y() + h() / 2, 5, DeckColors().text1);
+		DrawGear(x() + w() / 2, y() + h() / 2, 5, DeckColors().text1, DeckColors().background3);
 	}
 };
 
@@ -983,6 +1073,13 @@ public:
 
 	void SetTabs(std::vector<WorkspaceTabState> aTabs, const std::string &aActive)
 	{
+		bool same = aActive == mActive && aTabs.size() == mTabs.size();
+		for (size_t i = 0; same && i < aTabs.size(); ++i)
+			same = aTabs[i].id == mTabs[i].id && aTabs[i].label == mTabs[i].label
+				&& aTabs[i].enabled == mTabs[i].enabled
+				&& aTabs[i].available == mTabs[i].available;
+		if (same)
+			return; // called from RefreshList; do not repaint an unchanged strip
 		mTabs = std::move(aTabs);
 		mActive = aActive;
 		redraw();
@@ -1188,6 +1285,11 @@ public:
 	void OpenScriptMenu(int aIndex); // ask the script to pop its own tray menu
 	// Called by the browser when its inline hotkey cell records a combo.
 	void CommitInlineHotkey(int aIndex, const std::string &aText);
+	// m254: recording suppresses registered global hotkeys so pressing an old
+	// combo cannot toggle scripts / hide the window while it is being captured.
+	void SuspendGlobalHotkeys();
+	void ResumeGlobalHotkeys();
+	void CancelInlineHotkeyRecord();
 
 	// Settings > 快捷键: write the dialog's whole table in one go (OK).
 	bool ApplyShortcutRows(const std::vector<std::pair<std::string, std::string>> &aRows);
@@ -1211,7 +1313,7 @@ public:
 	// m202: the ONE source of the name cell text. A name wider than column 2
 	// gets a "..." suffix (UTF-8 safe). aReservePx keeps room for the " *" of a
 	// dirty editor row, so the label and the highlighted redraw agree.
-	std::string DisplayNameAt(int aIndex, int aReservePx = 0);
+	const std::string &DisplayNameAt(int aIndex, int aReservePx = 0);
 	// m197: the one source of the CPU/GPU/memory cell text (aWhich 0..2).
 	// Empty when the script is not running, so its cells stay blank, never 0.
 	std::string ResourceCellText(int aIndex, int aWhich) const;
@@ -1284,6 +1386,8 @@ public:
 	// mScripts indices belonging to a group, in name order (kUngrouped works too).
 	std::vector<int> MembersOfGroup(int aGroup) const;
 	int GroupRunningCount(int aGroup) const;
+	// Display-only snapshot of GroupRunningCount rebuilt by RefreshList.
+	int GroupDisplayRunningCount(int aGroup) const;
 	int GroupMemberCount(int aGroup) const;
 	// The header's three metric cells: the sum over that group's running
 	// scripts. Not the host (the status bar already counts it once).
@@ -1589,8 +1693,9 @@ private:
 		const std::string &aNewGroup);
 	void ForgetGroupFoldState(const std::string &aWorkspaceId, const std::string &aGroup);
 	void SampleResources();
+	void MeasureResourceColumns();
 	void DrainRecords();
-	void TrackSessions();
+	bool TrackSessions();
 
 	// Starting a script never touches the console: the pane belongs to the file
 	// open in the editor (m076). Other scripts' output stays in their JSONL.
@@ -1619,6 +1724,7 @@ private:
 	void HideToTray();
 	void RequestQuit();
 	std::string BindingOf(const ScriptRow &aRow) const;
+	bool PlainFunctionKeyClaimed(int aEventKey) const;
 	void UpdateTrayTip();
 
 	// --- m024/m026: the list view (filter + the columns it shows) --------------
@@ -1805,6 +1911,19 @@ private:
 	WorkspaceStrip *mWorkspaceBar = nullptr;
 	std::vector<ViewScriptRow> mViewRows;      // what the browser actually shows
 	std::vector<ViewScriptRow> mLastViewRows;  // a fold changes rows, not labels
+	struct DisplayNameCacheEntry
+	{
+		std::string source;
+		std::string shown;
+		int avail = -1;
+		int fontSize = 0;
+	};
+	std::vector<DisplayNameCacheEntry> mDisplayNameCache;
+	// m256: member/running counts are rebuilt once per RefreshList and reused
+	// by every header measurement, label and paint until the next refresh.
+	std::vector<int> mGroupMemberCounts;
+	std::vector<int> mGroupRunningCounts;
+	bool mGroupCountsReady = false;
 	bool mFiltering = false;                   // the search box has text
 	// Per-group CPU/GPU/memory sums for the header row, refreshed by the same
 	// 2 s sample that feeds the script rows (m196's "one snapshot" rule).
@@ -1860,6 +1979,8 @@ private:
 	HoverButton *mConsoleSave = nullptr;
 	HoverButton *mConsoleClose = nullptr;
 	HoverButton *mConsoleRun = nullptr;
+	bool mEditorRunButtonValid = false;
+	bool mEditorRunButtonRunning = false;
 	HoverButton *mConsoleClear = nullptr;
 
 	BlinkInput *mFindInput = nullptr;
@@ -1993,6 +2114,7 @@ private:
 	std::string mResourceText;
 	std::map<DWORD, ResourceSample> mSessionResources;
 	ULONGLONG mLastResourceCheck = 0;
+	bool mResourceSampledOnce = false; // first sample has no CPU/GPU delta; follow up quickly
 	bool mUpdatingList = false;
 	std::map<DWORD, SessionState> mSeenState;
 	std::map<DWORD, std::string> mSessionName;
@@ -2033,11 +2155,14 @@ private:
 	// m023: tray + global hotkeys live in Win32, the deck's state lives here.
 	NativeHooks mHooks;
 	std::vector<HotkeyEntry> mHotkeys;
+	bool mHotkeysSuspended = false;
+	bool mLegacyHotkeysMigrated = false;
 	std::wstring mHotkeyPath;
 	std::map<int, std::wstring> mHotkeyTargets; // hotkey id -> script path
 	// m109: days kept by the startup cleanup; 0 = off (settings.json only).
 	int mHousekeepingDays = kHousekeepingDefaultDays;
 	std::string mLastTrayTip;                   // NIM_MODIFY only on change
+	bool mTrayTipDirty = false;                 // StartPath ran: refresh tip on next tick
 	std::vector<Fl_Menu_Item> mContextItems;    // the row menu, rebuilt per popup
 	std::vector<std::string> mContextLabels;    // ... and the text it points at
 	bool mQuitRequested = false;
@@ -2437,7 +2562,20 @@ protected:
 			fl_rect(hx, hy, hw, hh);
 			fl_color(DeckColors().text1);
 			const std::string display = HotkeyDisplayText(binding);
-			fl_font(FL_HELVETICA, HotkeyTextSize(display, hw - 12));
+			// m256: the cell width and displayed combos repeat across every
+			// repaint; measure each distinct (width, text) once, not per row.
+			static std::map<std::pair<int, std::string>, int> fontSizeCache;
+			const std::pair<int, std::string> fontKey(hw - 12, display);
+			const auto fontIt = fontSizeCache.find(fontKey);
+			int fontSize = 16;
+			if (fontIt != fontSizeCache.end())
+				fontSize = fontIt->second;
+			else
+			{
+				fontSize = HotkeyTextSize(display, hw - 12);
+				fontSizeCache.emplace(fontKey, fontSize);
+			}
+			fl_font(FL_HELVETICA, fontSize);
 			fl_draw(display.c_str(), hx + 4, hy, hw - 8, hh,
 				FL_ALIGN_LEFT | FL_ALIGN_CLIP);
 		}
@@ -2449,7 +2587,7 @@ protected:
 			// m202: the gear starts at the same 4px inset as every other
 			// left-aligned cell in the row (centre = inset + radius).
 			DrawGear(rx + DeckHeaderBox::kInset + 6, ry + rh / 2, 6,
-				menuOn ? DeckColors().text1 : DeckColors().text2);
+				menuOn ? DeckColors().text1 : DeckColors().text2, DeckColors().background1);
 		}
 
 		// m037: the focused row gets a filled selection background behind the
@@ -2595,7 +2733,7 @@ private:
 		// m230: the name sits in the NAME cell, on the same x Fl_Browser puts
 		// script names on (cell left + 3), so header and members share an edge.
 		const std::string name = mOwner->GroupName(group);
-		const std::string count = "(" + std::to_string(mOwner->GroupRunningCount(group))
+		const std::string count = "(" + std::to_string(mOwner->GroupDisplayRunningCount(group))
 			+ "/" + std::to_string(mOwner->GroupMemberCount(group)) + ")";
 		const int textX = nx + 3;
 		const int avail = nw - 6;
@@ -2659,6 +2797,7 @@ private:
 	{
 		mRecordLine = 0;
 		mRecordText.clear();
+		mOwner->CancelInlineHotkeyRecord();
 		redraw();
 	}
 
@@ -2732,10 +2871,14 @@ public:
 	class RowWidget;
 
 	explicit ShortcutDialogWindow(DeckWindow *aDeck);
-	~ShortcutDialogWindow() override = default;
+	~ShortcutDialogWindow() override;
 
 	// Clicking the caption's close box is Cancel: nothing was committed yet.
-	void OnCaptionClose() override { hide(); }
+	void OnCaptionClose() override
+	{
+		StopRecording();
+		hide();
+	}
 
 	int handle(int aEvent) override;
 
@@ -2941,7 +3084,9 @@ ShortcutDialogWindow::ShortcutDialogWindow(DeckWindow *aDeck)
 		static_cast<ShortcutDialogWindow *>(aSelf)->FinishOk();
 	}, this);
 	mCancelBtn->callback([](Fl_Widget *, void *aSelf) {
-		static_cast<ShortcutDialogWindow *>(aSelf)->hide();
+		auto *dialog = static_cast<ShortcutDialogWindow *>(aSelf);
+		dialog->StopRecording();
+		dialog->hide();
 	}, this);
 	mResetBtn->callback([](Fl_Widget *, void *aSelf) {
 		static_cast<ShortcutDialogWindow *>(aSelf)->ResetToDefaults();
@@ -2955,14 +3100,21 @@ ShortcutDialogWindow::ShortcutDialogWindow(DeckWindow *aDeck)
 	UpdateHintVisibility();
 }
 
+ShortcutDialogWindow::~ShortcutDialogWindow()
+{
+	StopRecording();
+}
+
 int ShortcutDialogWindow::handle(int aEvent)
 {
 	// A click on empty dialog space also cancels the recording; row
 	// widgets consume their own clicks and stop it there.
-	if (aEvent == FL_PUSH && mRecording)
+	if ((aEvent == FL_PUSH || aEvent == FL_UNFOCUS) && mRecording)
 	{
 		StopRecording();
 		UpdateHintText();
+		if (aEvent == FL_UNFOCUS)
+			return 1;
 	}
 	// The dialog-wide OK shortcut (the default combo): Ctrl+Enter confirms
 	// unless a row is recording - then the keys belong to the recording row.
@@ -2974,6 +3126,7 @@ int ShortcutDialogWindow::handle(int aEvent)
 	}
 	if (aEvent == FL_CLOSE)
 	{
+		StopRecording();
 		hide();
 		return 1;
 	}
@@ -3044,9 +3197,16 @@ bool ShortcutDialogWindow::ValidateCombo(int aKey, unsigned aMods,
 	unsigned int parsedKey = 0;
 	// m088: parse in the scope the row belongs to. m117: both scopes now accept
 	// a bare function key, so the system parser is the one that decides.
-	return aMenu
-		? ParseMenuShortcut(text, parsedMods, parsedKey, aCanonical, aError)
-		: ParseAhkHotkey(text, parsedMods, parsedKey, aCanonical, aError);
+	if (!aMenu)
+		return ParseAhkHotkey(text, parsedMods, parsedKey, aCanonical, aError);
+	if (!ParseMenuShortcut(text, parsedMods, parsedKey, aCanonical, aError))
+		return false;
+	if (FltkShortcutFromAhk(aCanonical) == 0)
+	{
+		aError = "菜单快捷键不支持该按键（可用字母、数字、F1-F12、Del、Home/End/PgUp/PgDn/方向键等）";
+		return false;
+	}
+	return true;
 }
 
 bool ShortcutDialogWindow::SameBinding(const std::string &aLeft, const std::string &aRight)
@@ -3301,13 +3461,14 @@ void ShortcutDialogWindow::OnRowComboClicked(RowWidget *aRow)
 		return;
 	}
 	StopRecording();
-	if (aRow->index() >= 0 && (size_t)aRow->index() < mRows.size())
-		mRows[(size_t)aRow->index()].combo.clear();
+	// Keep the stored combo intact until a new valid key is captured. Cancel
+	// (same box / click elsewhere / focus loss / close) must leave the original
+	// binding untouched; the recording cell paints the prompt over it.
 	mRecording = aRow;
+	if (mDeck)
+		mDeck->SuspendGlobalHotkeys();
 	aRow->setRecording(true);
 	aRow->take_focus();
-	RebuildComboLabels();
-	RecomputeConflicts();
 	SetError(nullptr);
 	UpdateHintText();
 }
@@ -3323,11 +3484,14 @@ void ShortcutDialogWindow::OnRowBlur(RowWidget *aRow)
 
 void ShortcutDialogWindow::StopRecording()
 {
-	if (!mRecording)
-		return;
-	mRecording->setRecording(false);
-	mRecording = nullptr;
-	UpdateHintText();
+	if (mRecording)
+	{
+		mRecording->setRecording(false);
+		mRecording = nullptr;
+		UpdateHintText();
+	}
+	if (mDeck)
+		mDeck->ResumeGlobalHotkeys();
 }
 
 void ShortcutDialogWindow::OnRowComboChanged(RowWidget *aRow, int aKey, unsigned aMods)
@@ -3376,6 +3540,7 @@ void ShortcutDialogWindow::ResetToDefaults()
 
 void ShortcutDialogWindow::FinishOk()
 {
+	StopRecording();
 	std::vector<std::pair<std::string, std::string>> rows;
 	rows.reserve(mRows.size());
 	for (const RowState &state : mRows)
@@ -4596,11 +4761,18 @@ DeckWindow::DeckWindow(Engine &aEngine)
 	// run_editor can never see text older than what the user is looking at.
 	mMcpTools.SetEditorSupplier([this] { return EditorSnapshot(); });
 	mMcpTools.SetEditorPathSupplier([this] { return EditorPathSnapshot(); });
+	{
+		char allow[8] = {0};
+		if (GetEnvironmentVariableA("AHKDECK_ALLOW_INTERNAL_WRITE_SCRIPT", allow, sizeof(allow)) > 0
+			&& allow[0] == '1')
+			mMcpTools.SetInternalWriteScriptEnabled(true);
+	}
 	RefreshEditorSnapshot();
 
 
 	// m177: temp\ is the one root every run-time artefact lives under;
 	// RunHousekeeping (below) creates it and keeps its four subdirectories.
+	mLegacyHotkeysMigrated = mConfigRoot["hotkeys_migrated"].AsBool(false);
 	ScanScripts();
 	LoadHotkeyFile();
 	RunHousekeeping();
@@ -4777,7 +4949,17 @@ int DeckWindow::handle(int aEvent)
 	// holds keyboard focus, and because a gate can post a key but not a menu (m022).
 	if (aEvent == FL_KEYDOWN && mList)
 	{
-		if (Fl::event_key() == FL_F + 2)
+		const int key = Fl::event_key();
+		const unsigned mods = Fl::event_state() & (FL_CTRL | FL_SHIFT | FL_ALT | FL_META);
+		const bool plain = mods == 0;
+		const bool ctrl = (mods & FL_CTRL) != 0;
+		const bool shift = (mods & FL_SHIFT) != 0;
+		const bool altOrMeta = (mods & (FL_ALT | FL_META)) != 0;
+		// An explicit global binding owns its key even when it is a bare F-key
+		// (m117 allows bare F1-F24 for script/window hotkeys). Built-in raw
+		// fallbacks must not steal that same key from the selected other script.
+		const bool explicitBinding = plain && PlainFunctionKeyClaimed(key);
+		if (plain && !explicitBinding && key == FL_F + 2)
 		{
 			const int index = SelectedIndex();
 			if (index >= 0)
@@ -4786,8 +4968,7 @@ int DeckWindow::handle(int aEvent)
 				return 1;
 			}
 		}
-		if ((Fl::event_key() == 'm' || Fl::event_key() == 'M')
-			&& (Fl::event_ctrl() != 0) && (Fl::event_shift() != 0))
+		if ((key == 'm' || key == 'M') && ctrl && shift && !altOrMeta)
 		{
 			const int index = SelectedIndex();
 			if (index >= 0)
@@ -4797,12 +4978,12 @@ int DeckWindow::handle(int aEvent)
 			}
 		}
 
-		// m031: the toolbar is gone, so the actions it carried get keyboard
-		// routes. F5/F6/F7/F8 are the media-control pair plus restart/hotkey.
-		const int key = Fl::event_key();
-		const bool ctrl = Fl::event_ctrl() != 0;
-		const bool shift = Fl::event_shift() != 0;
-		if (key == FL_F + 5)
+		// m031/m254: the toolbar is gone, so the actions it carried get plain
+		// F-key routes. Fl::event_key() returns FL_F+n even while Alt/Ctrl/
+		// Shift is held, so every fallback below requires NO modifiers: a
+		// modified combination belongs exclusively to the user's registrations
+		// (global script hotkeys and menu bindings), never to these bare keys.
+		if (plain && !explicitBinding && key == FL_F + 5)
 		{
 			const int index = SelectedIndex();
 			if (index >= 0)
@@ -4811,7 +4992,7 @@ int DeckWindow::handle(int aEvent)
 				return 1;
 			}
 		}
-		if (key == FL_F + 6)
+		if (plain && !explicitBinding && key == FL_F + 6)
 		{
 			const int index = SelectedIndex();
 			if (index >= 0)
@@ -4820,17 +5001,17 @@ int DeckWindow::handle(int aEvent)
 				return 1;
 			}
 		}
-		if (key == FL_F + 7)
+		if (plain && !explicitBinding && key == FL_F + 7)
 		{
 			StopEverything();
 			return 1;
 		}
-		if (key == FL_F + 8)
+		if (plain && !explicitBinding && key == FL_F + 8)
 		{
 			BeginHotkeyEdit(SelectedIndex());
 			return 1;
 		}
-		if (key == FL_F + 9)
+		if (plain && !explicitBinding && key == FL_F + 9)
 		{
 			// F9, not Ctrl+Shift+C: the text editor consumes Ctrl+C itself.
 			// m088: the console copy is a command now ("窗口 > 控制台 > 复制"),
@@ -4838,12 +5019,12 @@ int DeckWindow::handle(int aEvent)
 			OnCopy(nullptr, this);
 			return 1;
 		}
-		if (key == FL_F + 11)
+		if (plain && !explicitBinding && key == FL_F + 11)
 		{
 			OpenTempFolder();
 			return 1;
 		}
-		if (ctrl && shift && (key == 'c' || key == 'C'))
+		if (ctrl && shift && !altOrMeta && (key == 'c' || key == 'C'))
 		{
 			OnCopy(nullptr, this);
 			return 1;
@@ -5624,6 +5805,30 @@ void DeckWindow::ApplyScanResults(std::map<std::string, WorkspaceScan> aScans)
 		if (it != sessions.end())
 			row.session = it->second;
 	}
+	// m254: rows were rebuilt and their indices may have moved. Sort keys are
+	// keyed by ROW INDEX, so stale entries would attach old readings to other
+	// scripts. Rebuild them from the current snapshot when a metric sort is on.
+	mSortKeys.clear();
+	if (mSortColumn >= 3 && mSortColumn <= 5)
+	{
+		const int which = mSortColumn - 3;
+		for (size_t i = 0; i < mScripts.size(); ++i)
+		{
+			const auto it = mSessionResources.find(mScripts[i].session);
+			if (it == mSessionResources.end())
+				continue;
+			const ResourceSample &sample = it->second;
+			double value = 0.0;
+			switch (which)
+			{
+			case 0: value = sample.cpuPercent; break;
+			case 1: value = sample.gpuPercent; break;
+			default: value = (double)(sample.privateWorkingSetBytes
+				? sample.privateWorkingSetBytes : sample.workingSetBytes); break;
+			}
+			mSortKeys[(int)i] = value;
+		}
+	}
 	RefreshMcpPolicy();
 }
 
@@ -5780,16 +5985,72 @@ std::string DeckWindow::HotkeyStorageKey(const ScriptRow &aRow) const
 
 std::string DeckWindow::WorkspaceLabel(const std::string &aId) const
 {
-	if (aId == Workspaces::BuiltinId())
-		return "默认";
-	const int index = mWorkspaces.Find(aId);
-	if (index < 0)
+	// m254: ONE unique display label per workspace. Tab bar, workspace menu
+	// logs, shortcut dialog rows and MCP file labels all read this function, so
+	// equal aliases are disambiguated everywhere (parent-folder hint, never a
+	// full local path). Unknown ids still collapse to the neutral "工作区".
+	const auto rawLabel = [this](const std::string &aWorkspaceId) -> std::string {
+		if (aWorkspaceId == Workspaces::BuiltinId())
+			return "默认";
+		const int index = mWorkspaces.Find(aWorkspaceId);
+		if (index < 0)
+			return "工作区";
+		const Workspace &workspace = mWorkspaces.Items()[(size_t)index];
+		if (!workspace.alias.empty())
+			return workspace.alias;
+		const std::string leaf = Utf8(LeafOf(workspace.path));
+		return leaf.empty() ? "工作区" : leaf;
+	};
+	if (aId != Workspaces::BuiltinId() && mWorkspaces.Find(aId) < 0)
 		return "工作区";
-	const Workspace &workspace = mWorkspaces.Items()[(size_t)index];
-	if (!workspace.alias.empty())
-		return workspace.alias;
-	const std::string leaf = Utf8(LeafOf(workspace.path));
-	return leaf.empty() ? "工作区" : leaf;
+	std::vector<std::string> ids;
+	ids.push_back(Workspaces::BuiltinId());
+	for (const Workspace &workspace : mWorkspaces.Items())
+		ids.push_back(workspace.id);
+	std::vector<std::string> chosen;
+	for (const std::string &id : ids)
+	{
+		const std::string base = rawLabel(id);
+		int rawCount = 0;
+		for (const std::string &other : ids)
+			if (_stricmp(rawLabel(other).c_str(), base.c_str()) == 0)
+				++rawCount;
+		std::string label = base;
+		if (rawCount > 1)
+		{
+			if (id == Workspaces::BuiltinId())
+				label = base + "（内置）";
+			else
+			{
+				const int index = mWorkspaces.Find(id);
+				const Workspace &workspace = mWorkspaces.Items()[(size_t)index];
+				const std::wstring parent = ParentDirOf(workspace.path);
+				std::string hint = Utf8(LeafOf(parent));
+				if (hint.empty())
+					hint = Utf8(workspace.path.substr(0, workspace.path.size() >= 2 ? 2 : 0));
+				if (!hint.empty() && _stricmp(hint.c_str(), base.c_str()) != 0)
+					label = base + " (" + hint + ")";
+			}
+		}
+		// Even a raw-unique label can collide with an earlier disambiguated one
+		// (alias "foo (X)" versus duplicate "foo" from parent X); always check.
+		int ordinal = 2;
+		const std::string stem = label;
+		for (;;)
+		{
+			bool clash = false;
+			for (const std::string &existing : chosen)
+				if (_stricmp(existing.c_str(), label.c_str()) == 0)
+					clash = true;
+			if (!clash)
+				break;
+			label = stem + " (" + std::to_string(ordinal++) + ")";
+		}
+		chosen.push_back(label);
+		if (id == aId)
+			return label;
+	}
+	return rawLabel(aId);
 }
 
 std::wstring DeckWindow::WorkspaceRoot(const std::string &aId) const
@@ -5944,6 +6205,15 @@ std::vector<int> DeckWindow::MembersOfGroup(int aGroup) const
 
 int DeckWindow::GroupMemberCount(int aGroup) const
 {
+	const int count = mDisplayGroups.Count();
+	if (mGroupCountsReady && (int)mGroupMemberCounts.size() == count + 1)
+	{
+		if (aGroup == ScriptGroups::kUngrouped)
+			return mGroupMemberCounts[(size_t)count];
+		if (aGroup >= 0 && aGroup < count)
+			return mGroupMemberCounts[(size_t)aGroup];
+		return 0;
+	}
 	return (int)MembersOfGroup(aGroup).size();
 }
 
@@ -5956,9 +6226,23 @@ int DeckWindow::GroupRunningCount(int aGroup) const
 	return running;
 }
 
+int DeckWindow::GroupDisplayRunningCount(int aGroup) const
+{
+	const int count = mDisplayGroups.Count();
+	if (mGroupCountsReady && (int)mGroupRunningCounts.size() == count + 1)
+	{
+		if (aGroup == ScriptGroups::kUngrouped)
+			return mGroupRunningCounts[(size_t)count];
+		if (aGroup >= 0 && aGroup < count)
+			return mGroupRunningCounts[(size_t)aGroup];
+		return 0;
+	}
+	return GroupRunningCount(aGroup);
+}
+
 std::string DeckWindow::GroupHeaderLabel(int aGroup) const
 {
-	return GroupName(aGroup) + "  (" + std::to_string(GroupRunningCount(aGroup))
+	return GroupName(aGroup) + "  (" + std::to_string(GroupDisplayRunningCount(aGroup))
 		+ "/" + std::to_string(GroupMemberCount(aGroup)) + ")";
 }
 
@@ -6033,6 +6317,8 @@ void DeckWindow::MigrateLegacyGroups()
 		if (!Workspaces::ValidateGroupName(group.name, &normalized))
 			continue;
 		const std::wstring folder = root + L"\\" + Wide(normalized);
+		if (GetFileAttributesW((folder + L".ahk").c_str()) != INVALID_FILE_ATTRIBUTES)
+			continue; // would be shadowed by a root script's attachment folder
 		if (!CreateDirectoryW(folder.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS)
 			continue;
 		const DWORD attrs = GetFileAttributesW(folder.c_str());
@@ -6081,18 +6367,39 @@ void DeckWindow::MigrateLegacyGroups()
 void DeckWindow::NewGroup()
 {
 	const std::wstring root = WorkspaceRoot(mActiveWorkspaceId);
-	auto validate = [root](const std::string &aName) -> std::string {
+	const std::string workspaceId = mActiveWorkspaceId;
+	auto validate = [this, root, workspaceId](const std::string &aName) -> std::string {
 		std::string normalized;
 		if (!Workspaces::ValidateGroupName(aName, &normalized))
-			return "分组名称不能为空、包含 \\ / : * ? \" < > | 或控制字符，不能以点或空格结尾，也不能是 . 或 ..";
+			return "分组名称不能为空、包含 \\ / : * ? \" < > | = 或控制字符，不能以点或空格结尾，也不能是 . 或 ..";
 		const std::wstring target = root + L"\\" + Wide(normalized);
-		if (GetFileAttributesW(target.c_str()) != INVALID_FILE_ATTRIBUTES)
-			return "同名文件夹已存在；已有分组可直接在列表使用";
+		const DWORD attrs = GetFileAttributesW(target.c_str());
+		if (attrs != INVALID_FILE_ATTRIBUTES)
+		{
+			if (!(attrs & FILE_ATTRIBUTE_DIRECTORY) || (attrs & FILE_ATTRIBUTE_REPARSE_POINT))
+				return "同名路径已存在且不是普通文件夹";
+			// An empty folder that previously held an auto group is ignored by
+			// the scan (no direct .ahk and no registration). Reusing it as a
+			// registered group must work instead of dead-ending on "已存在".
+			bool visibleGroup = false;
+			const auto scan = mWorkspaceScans.find(workspaceId);
+			if (scan != mWorkspaceScans.end())
+				for (const std::string &group : scan->second.groups)
+					if (_stricmp(group.c_str(), normalized.c_str()) == 0)
+						visibleGroup = true;
+			for (const std::string &registered : mWorkspaces.RegisteredGroups(workspaceId))
+				if (_stricmp(registered.c_str(), normalized.c_str()) == 0)
+					visibleGroup = true;
+			if (visibleGroup)
+				return "同名分组已存在；可直接在列表使用";
+		}
+		if (GetFileAttributesW((target + L".ahk").c_str()) != INVALID_FILE_ATTRIBUTES)
+			return "已有同名根脚本；该分组的文件夹会被当成它的附件目录而无法显示，请换一个分组名";
 		return std::string();
 	};
 	ShowNameDialog("新建分组（创建真实文件夹）", "",
 		validate,
-		[this, root, validate](const std::string &aName) {
+		[this, root, workspaceId, validate](const std::string &aName) {
 			const std::string check = validate(aName);
 			if (!check.empty())
 			{
@@ -6103,24 +6410,38 @@ void DeckWindow::NewGroup()
 			if (!Workspaces::ValidateGroupName(aName, &normalized))
 				return;
 			const std::wstring target = root + L"\\" + Wide(normalized);
-			if (!CreateDirectoryW(target.c_str(), nullptr))
+			DWORD attrs = GetFileAttributesW(target.c_str());
+			bool created = false;
+			if (attrs == INVALID_FILE_ATTRIBUTES)
 			{
-				const DWORD createError = GetLastError();
-				ReportOperationFailure("新建分组失败",
-					"无法创建文件夹（系统错误 " + std::to_string((unsigned long)createError) + "）。");
+				if (!CreateDirectoryW(target.c_str(), nullptr))
+				{
+					const DWORD createError = GetLastError();
+					ReportOperationFailure("新建分组失败",
+						"无法创建文件夹（系统错误 " + std::to_string((unsigned long)createError) + "）。");
+					return;
+				}
+				created = true;
+			}
+			else if (!(attrs & FILE_ATTRIBUTE_DIRECTORY) || (attrs & FILE_ATTRIBUTE_REPARSE_POINT))
+			{
+				ReportOperationFailure("新建分组失败", "同名路径不是普通文件夹，现有内容未改动。");
 				return;
 			}
 			std::string error;
-			if (!mWorkspaces.RegisterGroup(mActiveWorkspaceId, normalized, &error))
+			if (!mWorkspaces.RegisterGroup(workspaceId, normalized, &error))
 			{
-				RemoveDirectoryW(target.c_str());
-				ReportOperationFailure("新建分组失败", error + "；已撤销刚创建的空文件夹。");
+				if (created)
+					RemoveDirectoryW(target.c_str());
+				ReportOperationFailure("新建分组失败", error
+					+ (created ? "；已撤销刚创建的空文件夹。" : "；现有文件夹未改动。"));
 				return;
 			}
 			ScanScripts();
 			RefreshList();
 			SaveSettings(nullptr);
-			Append("[分组] 已创建并登记空分组文件夹 " + normalized);
+			Append(std::string("[分组] ") + (created ? "已创建并登记空分组文件夹 " : "已登记现有文件夹为分组 ")
+				+ normalized);
 		});
 }
 
@@ -6192,6 +6513,16 @@ void DeckWindow::MoveScriptToGroup(int aIndex, int aGroup)
 			ReportOperationFailure("移动脚本失败", "目标分组已存在同名附件文件夹 “" + stem + "”。为避免合并或覆盖，本次没有移动任何文件。");
 			return;
 		}
+	}
+	else if (GetFileAttributesW(newCompanion.c_str()) != INVALID_FILE_ATTRIBUTES)
+	{
+		// m254 follow-up: without a source companion there is nothing to move,
+		// but a directory at the destination stem would become this script's
+		// attachment folder. If it is a group folder, moving the script here
+		// would silently hide that group (root attachment takes precedence).
+		ReportOperationFailure("移动脚本失败", "目标位置已存在同名文件夹 “" + stem
+			+ "”；移动后它会被当作该脚本的附件目录，可能遮蔽现有分组。请先改名或移除该文件夹，本次没有移动任何文件。");
+		return;
 	}
 	if (!MoveFileExW(row.path.c_str(), targetPath.c_str(), MOVEFILE_COPY_ALLOWED))
 	{
@@ -6542,6 +6873,7 @@ bool DeckWindow::SaveSettings(std::string *aError)
 	ui.Set("list_pct", Json((double)mListPct));
 	ui.Set("console_pct", Json((double)mConsolePct));
 	mConfigRoot.Set("ui", ui);
+	mConfigRoot.Set("hotkeys_migrated", Json(mLegacyHotkeysMigrated));
 	mWorkspaces.Save(mConfigRoot);
 	{
 		// m254: fold state is per workspace + group (empty group = 未分组).
@@ -6637,7 +6969,7 @@ void DeckWindow::SampleResources()
 		pids.push_back((uint32_t)session.threadId);
 		ids.push_back(session.id);
 	}
-	const ResourceSnapshot snapshot = mResourceSampler.SampleWithChildren(pids);
+	const ResourceSnapshot snapshot = mResourceSampler.SampleWithChildren(pids, false);
 	mSessionResources.clear();
 	mGroupResources.clear();
 	for (size_t i = 0; i < snapshot.children.size() && i < ids.size(); ++i)
@@ -6681,7 +7013,34 @@ void DeckWindow::SampleResources()
 
 void DeckWindow::RefreshList()
 {
+	// m254: remember the selected script by PATH before RebuildView replaces
+	// mViewRows. Reading FocusLine after the rebuild and interpreting the old
+	// line number against the new row plan silently selected a different script
+	// whenever rows were inserted, removed, re-sorted, folded or switched.
+	std::wstring selectedPath;
+	const int selectedBefore = SelectedIndex();
+	if (selectedBefore >= 0 && (size_t)selectedBefore < mScripts.size())
+		selectedPath = mScripts[(size_t)selectedBefore].path;
+	mGroupCountsReady = false;
 	RebuildView();
+	{
+		const int count = mDisplayGroups.Count();
+		std::vector<int> members((size_t)count + 1, 0);
+		std::vector<int> running((size_t)count + 1, 0);
+		for (const ScriptRow &row : mScripts)
+		{
+			if (row.workspaceId != mActiveWorkspaceId)
+				continue;
+			const int group = mDisplayGroups.GroupOf(row.key);
+			const size_t slot = group >= 0 && group < count ? (size_t)group : (size_t)count;
+			++members[slot];
+			if (IsRunning(row))
+				++running[slot];
+		}
+		mGroupMemberCounts = std::move(members);
+		mGroupRunningCounts = std::move(running);
+		mGroupCountsReady = true;
+	}
 	BuildWorkspaceTabs();
 	UpdateScriptColumnCaption();
 	MeasureColumnNeeds();
@@ -6705,10 +7064,9 @@ void DeckWindow::RefreshList()
 			// m202: the same ellipsised name the highlighted/edited redraw uses.
 			label += DisplayNameAt(row.script);
 			// Six separators: the one that ends the name, then the five empty
-			// fields CPU / GPU / memory / run / menu. Eight fields total - one
-			// short and the binding lands in 菜单 instead of 快捷键.
+			// fields CPU / GPU / memory / run / menu. The hotkey cell is painted
+			// once by item_draw below, never by Fl_Browser's default text pass.
 			label += "\t\t\t\t\t\t";
-			label += HotkeyDisplayText(BindingOf(mScripts[(size_t)row.script]));
 		}
 		labels.push_back(std::move(label));
 	}
@@ -6749,14 +7107,19 @@ void DeckWindow::RefreshList()
 		return;
 	}
 
-	const int selected = SelectedIndex();
+	const int selected = selectedPath.empty() ? -1 : FindScript(selectedPath);
 	int top = mList->topline();
 	mUpdatingList = true;
 	mList->clear();
 	for (const auto &label : labels)
 		mList->add(label.c_str());
 	if (mBrowser)
-		mBrowser->SetFocusLine(selected >= 0 ? LineOfIndex(selected) : 0);
+	{
+		const int selectedLine = selected >= 0 ? LineOfIndex(selected) : 0;
+		mBrowser->SetFocusLine(selectedLine);
+		if (selectedLine <= 0)
+			mBrowser->deselect();
+	}
 	if (top > mList->size())
 		top = 1;
 	if (top >= 1)
@@ -6770,47 +7133,16 @@ void DeckWindow::RefreshList()
 
 void DeckWindow::BuildWorkspaceTabs()
 {
-	// m254: equal aliases get a parent-folder suffix (never an absolute path)
-	// so two directories both named "scripts" stay distinguishable.
-	const std::string builtinLabel = WorkspaceLabel(Workspaces::BuiltinId());
 	std::vector<WorkspaceTabState> tabs;
-	tabs.push_back({ Workspaces::BuiltinId(), builtinLabel, true, true });
-	auto labelCount = [this, &builtinLabel](const std::string &aLabel) {
-		int count = _stricmp(builtinLabel.c_str(), aLabel.c_str()) == 0 ? 1 : 0;
-		for (const Workspace &workspace : mWorkspaces.Items())
-			if (_stricmp(WorkspaceLabel(workspace.id).c_str(), aLabel.c_str()) == 0)
-				++count;
-		return count;
-	};
+	tabs.push_back({ Workspaces::BuiltinId(), WorkspaceLabel(Workspaces::BuiltinId()), true, true });
 	for (const Workspace &workspace : mWorkspaces.Items())
 	{
 		bool available = true;
 		const auto scan = mWorkspaceScans.find(workspace.id);
 		if (workspace.enabled && scan != mWorkspaceScans.end())
 			available = scan->second.available;
-		std::string label = WorkspaceLabel(workspace.id);
-		if (labelCount(label) > 1)
-		{
-			const std::wstring parent = ParentDirOf(workspace.path);
-			std::string hint = Utf8(LeafOf(parent));
-			if (hint.empty())
-				hint = Utf8(workspace.path.substr(0, workspace.path.size() >= 2 ? 2 : 0));
-			if (!hint.empty() && _stricmp(hint.c_str(), label.c_str()) != 0)
-				label += " (" + hint + ")";
-		}
-		int ordinal = 2;
-		std::string unique = label;
-		for (;;)
-		{
-			bool clash = _stricmp(builtinLabel.c_str(), unique.c_str()) == 0;
-			for (const WorkspaceTabState &existing : tabs)
-				if (_stricmp(existing.label.c_str(), unique.c_str()) == 0)
-					clash = true;
-			if (!clash)
-				break;
-			unique = label + " (" + std::to_string(ordinal++) + ")";
-		}
-		tabs.push_back({ workspace.id, unique, workspace.enabled, available });
+		tabs.push_back({ workspace.id, WorkspaceLabel(workspace.id),
+			workspace.enabled, available });
 	}
 	if (mWorkspaceBar)
 		mWorkspaceBar->SetTabs(std::move(tabs), mActiveWorkspaceId);
@@ -6842,6 +7174,11 @@ void DeckWindow::SelectWorkspace(const std::string &aId)
 	mActiveWorkspaceId = aId;
 	mDisplayWorkspaceId.clear();
 	mGroupResources.clear();
+	if (mBrowser)
+	{
+		mBrowser->deselect();
+		mBrowser->SetFocusLine(0);
+	}
 	if (mFilter)
 		mFilter->value("");
 	RefreshList();
@@ -7009,11 +7346,25 @@ void DeckWindow::RemoveWorkspace(const std::string &aId)
 	const std::string label = WorkspaceLabel(aId);
 	if (!mWorkspaces.Remove(aId))
 		return;
+	// Removing the record also forgets its fold preferences; re-adding the
+	// same stable id later must start expanded instead of resurrecting them.
+	for (auto it = mFoldedGroups.begin(); it != mFoldedGroups.end();)
+	{
+		if (it->first.compare(0, aId.size() + 1, aId + "\n") == 0)
+			it = mFoldedGroups.erase(it);
+		else
+			++it;
+	}
 	if (mActiveWorkspaceId == aId)
 	{
 		mActiveWorkspaceId = Workspaces::BuiltinId();
 		mDisplayWorkspaceId.clear();
 		mGroupResources.clear();
+		if (mBrowser)
+		{
+			mBrowser->deselect();
+			mBrowser->SetFocusLine(0);
+		}
 		if (mFilter)
 			mFilter->value("");
 	}
@@ -7127,6 +7478,8 @@ void DeckWindow::LoadGroupFoldsFromConfig()
 		const std::string group = item["group"].IsString() ? item["group"].AsString() : std::string();
 		if (workspace.empty() || group.find('\n') != std::string::npos)
 			continue;
+		if (workspace != Workspaces::BuiltinId() && mWorkspaces.Find(workspace) < 0)
+			continue; // stale fold state for a removed workspace record
 		mFoldedGroups[GroupFoldKey(workspace, group)] = true;
 	}
 }
@@ -7204,7 +7557,7 @@ const std::vector<Session> &DeckWindow::CachedSessions() const
 	return mSessionsCache;
 }
 
-void DeckWindow::TrackSessions()
+bool DeckWindow::TrackSessions()
 {
 	SyncConsoleSelection();
 	bool changed = false;
@@ -7218,6 +7571,15 @@ void DeckWindow::TrackSessions()
 			mSessionName[session.id] = session.name;
 			AppendIfTest(session.path, "[" + UiClock() + "] " + mSessionName[session.id] + " 运行");
 			changed = true;
+			if (session.state != SessionState::Finished)
+			{
+				// Sessions started outside StartPath() (MCP run_script) were never
+				// attached to their row; attach on first sight so resource cells,
+				// group running counts and row state all follow them too.
+				const int index = FindScript(session.path);
+				if (index >= 0 && mScripts[(size_t)index].session != session.id)
+					mScripts[(size_t)index].session = session.id;
+			}
 		}
 		else if (seen->second != session.state)
 		{
@@ -7238,13 +7600,8 @@ void DeckWindow::TrackSessions()
 				+ (rc != 0 ? " rc=" + std::to_string((unsigned long)rc) : std::string()));
 		}
 	}
-	if (changed)
-	{
-		if (mList) mList->redraw();
-		UpdateStatus();
-	}
-	// The editor's run/stop button follows the same session state as the list.
-	SyncEditorRunButton();
+	// Caller (OnTick) refreshes the list/status once only when this returns true.
+	return changed;
 }
 
 void DeckWindow::RefreshFromDisk()
@@ -7312,7 +7669,9 @@ DWORD DeckWindow::StartPath(const std::wstring &aPath)
 
 	if (FindScript(aPath) < 0)
 	{
-		AddScript(aPath);
+		// m254: a new file belongs to whichever workspace/group owns its path;
+		// a full sync rescan also invalidates any older background snapshot.
+		ScanScripts();
 		RefreshList();
 	}
 	const int index = FindScript(aPath);
@@ -7324,6 +7683,7 @@ DWORD DeckWindow::StartPath(const std::wstring &aPath)
 	mSeenState[id] = SessionState::Running;
 	mExitReported.erase(id);
 	AppendIfTest(aPath, "[" + UiClock() + "] " + Utf8(LeafOf(aPath)) + " 运行");
+	mTrayTipDirty = true; // coalesced by OnTick after batch starts (RunEverything etc.)
 	RefreshList();
 	return id;
 }
@@ -7889,6 +8249,10 @@ void DeckWindow::SyncEditorRunButton()
 	if (!mConsoleRun)
 		return;
 	const bool running = EditingScriptRunning();
+	if (mEditorRunButtonValid && mEditorRunButtonRunning == running)
+		return; // called from ticks/layouts: unchanged text must not repaint
+	mEditorRunButtonValid = true;
+	mEditorRunButtonRunning = running;
 	mConsoleRun->copy_label(running ? "停止" : "运行");
 	mConsoleRun->tooltip(running ? "停止当前编辑器中的脚本"
 								 : "先保存到本地再运行；未命名会提示命名");
@@ -8096,7 +8460,7 @@ bool DeckWindow::SaveEditorTo(const std::wstring &aPath)
 
 	if (FindScript(aPath) < 0)
 	{
-		AddScript(aPath);
+		ScanScripts();
 		RefreshList();
 	}
 	return true;
@@ -8139,8 +8503,8 @@ std::string DeckWindow::ValidateScriptLeaf(const std::string &aLeaf,
 		return "名称不能为空";
 	if (aLeaf == "." || aLeaf == "..")
 		return "名称不能是 . 或 ..";
-	if (aLeaf.find_first_of("\\/:*?\"<>|") != std::string::npos)
-		return "名称不能包含 \\ / : * ? \" < > |";
+	if (aLeaf.find_first_of("\\/:*?\"<>|=") != std::string::npos)
+		return "名称不能包含 \\ / : * ? \" < > | =（= 无法写入快捷键配置）";
 	if (aLeaf.back() == ' ' || aLeaf.back() == '.')
 		return "名称不能以空格或点结尾";
 	if (aLeaf.size() > 180)
@@ -8150,6 +8514,17 @@ std::string DeckWindow::ValidateScriptLeaf(const std::string &aLeaf,
 		return std::string();
 	if (GetFileAttributesW(target.c_str()) != INVALID_FILE_ATTRIBUTES)
 		return "同名脚本已存在";
+	// m254 follow-up: a root script claims the first-level folder with the
+	// same stem as its attachment directory. Refuse to create a root script
+	// that would make an existing group folder disappear behind that rule.
+	const std::wstring leafWide = LeafOf(target);
+	const size_t dot = leafWide.find_last_of(L'.');
+	const std::string stem = Utf8(dot == std::wstring::npos ? leafWide : leafWide.substr(0, dot));
+	const auto scan = mWorkspaceScans.find(Workspaces::BuiltinId());
+	if (scan != mWorkspaceScans.end())
+		for (const std::string &group : scan->second.groups)
+			if (_stricmp(group.c_str(), stem.c_str()) == 0)
+				return "名称与现有分组文件夹同名，会遮蔽该分组；请换一个脚本名或先重命名分组";
 	return std::string();
 }
 
@@ -8242,8 +8617,8 @@ void DeckWindow::RenameSelected()
 			return "名称不能为空";
 		if (aRaw == "." || aRaw == "..")
 			return "名称不能是 . 或 ..";
-		if (aRaw.find_first_of("\\/:*?\"<>|") != std::string::npos)
-			return "名称不能包含 \\ / : * ? \" < > |";
+		if (aRaw.find_first_of("\\/:*?\"<>|=") != std::string::npos)
+			return "名称不能包含 \\ / : * ? \" < > | =（= 无法写入快捷键配置）";
 		if (aRaw.back() == ' ' || aRaw.back() == '.')
 			return "名称不能以空格或点结尾";
 		for (unsigned char c : aRaw)
@@ -8303,6 +8678,15 @@ void DeckWindow::RenameSelected()
 						"目标名称对应的同名附件文件夹已存在，为避免合并或覆盖，已取消重命名。");
 					return;
 				}
+			}
+			else if (GetFileAttributesW(newCompanion.c_str()) != INVALID_FILE_ATTRIBUTES)
+			{
+				// m254 follow-up: a folder matching the new stem would be claimed
+				// as this script's attachment directory; if that folder is a group,
+				// renaming would hide it from the list.
+				ReportOperationFailure("重命名脚本失败", "目标名称已存在同名文件夹 “" + stemOf(leaf)
+					+ "”；重命名后它会被当作该脚本的附件目录，可能遮蔽现有分组。请先改名或移除该文件夹，名称没有修改。");
+				return;
 			}
 			// m254: target absence was validated above; REPLACE_EXISTING would
 			// turn any race into an overwrite, so never use it here.
@@ -8379,7 +8763,15 @@ void DeckWindow::DeleteSelected()
 	if (IsRunning(row))
 	{
 		if (!mEngine.StopSession(row.session))
-			Append("[ui] " + row.name + " 已经结束或无法停止");
+		{
+			InvalidateSessions();
+			if (IsRunning(row))
+			{
+				ReportOperationFailure("删除脚本失败",
+					row.name + " 无法停止，文件没有移动。请先手动停止该脚本再删除。");
+				return;
+			}
+		}
 		else
 		{
 			// m240/C6: a bounded beat for the child to actually exit - the
@@ -8391,6 +8783,12 @@ void DeckWindow::DeleteSelected()
 			mEngine.WaitSession(row.session, 1000, &ignored);
 		}
 		InvalidateSessions();
+		if (IsRunning(row))
+		{
+			ReportOperationFailure("删除脚本失败",
+				row.name + " 在等待 1 秒后仍未退出（可能忽略了关闭消息），文件没有移动。请稍后重试或手动结束该进程。");
+			return;
+		}
 	}
 
 	const std::wstring dir = AppTempDir(kTempDeleted);
@@ -9068,8 +9466,10 @@ void DeckWindow::ShowContextMenu(int aIndex)
 	if (aIndex < 0 || (size_t)aIndex >= mScripts.size())
 		return;
 
-	const int line = LineOfIndex(aIndex);
-	const ScriptRow &row = mScripts[(size_t)aIndex];
+	// m254 follow-up: popup() runs a nested event loop. MCP/OnTick may rescan
+	// while the menu is open, so never keep a reference into mScripts or trust
+	// the old index after it returns; resolve the row path again below.
+	const ScriptRow row = mScripts[(size_t)aIndex];
 	const bool running = IsRunning(row);
 
 	// Every workspace exposes the same script actions. Physical file changes
@@ -9097,7 +9497,9 @@ void DeckWindow::ShowContextMenu(int aIndex)
 	// (m153's rule still holds: a rule there split the menu in two halves).
 	add("删除…", 8);
 	// Moving is explicit, never drag-implicit; the current folder group is
-	// marked and every workspace uses the same submenu.
+	// marked and every workspace uses the same submenu. Keep the group NAME
+	// beside each id: a nested-loop rescan may reorder mDisplayGroups.
+	std::vector<std::string> moveGroupNames;
 	{
 		mContextLabels.push_back("移动到");
 		Fl_Menu_Item item = { mContextLabels.back().c_str(), 0, nullptr, nullptr, FL_SUBMENU };
@@ -9111,7 +9513,10 @@ void DeckWindow::ShowContextMenu(int aIndex)
 		};
 		addTo("未分组", kMoveUngrouped, current == ScriptGroups::kUngrouped);
 		for (int g = 0; g < mDisplayGroups.Count(); ++g)
+		{
+			moveGroupNames.push_back(mDisplayGroups.At(g).name);
 			addTo(mDisplayGroups.At(g).name, kMoveGroupBase + g, current == g);
+		}
 		addTo("新建分组…", kMoveNewGroup, false);
 		const Fl_Menu_Item subEnd = { nullptr };
 		mContextItems.push_back(subEnd);
@@ -9136,6 +9541,13 @@ void DeckWindow::ShowContextMenu(int aIndex)
 		return;
 
 	const int id = (int)(intptr_t)picked->user_data();
+	const int relocated = FindScript(row.path);
+	if (relocated < 0)
+		return; // the script vanished during the nested popup loop
+	aIndex = relocated;
+	const int line = LineOfIndex(aIndex);
+	if (line <= 0)
+		return; // hidden by a fold/filter change while the menu was open
 	if (mBrowser)
 		mBrowser->SetFocusLine(line);
 
@@ -9171,19 +9583,44 @@ void DeckWindow::ShowContextMenu(int aIndex)
 	default:
 		if (id == kMoveUngrouped)
 			MoveScriptToGroup(aIndex, ScriptGroups::kUngrouped);
-		else if (id >= kMoveGroupBase && id < kMoveGroupBase + mDisplayGroups.Count())
-			MoveScriptToGroup(aIndex, id - kMoveGroupBase);
+		else if (id >= kMoveGroupBase && id < kMoveGroupBase + (int)moveGroupNames.size())
+		{
+			const std::string &targetName = moveGroupNames[(size_t)(id - kMoveGroupBase)];
+			const int groupIndex = mDisplayGroups.Find(targetName);
+			if (groupIndex >= 0)
+				MoveScriptToGroup(aIndex, groupIndex);
+			else
+				ReportOperationFailure("移动脚本失败", "目标分组 “" + targetName + "” 已不存在，没有移动任何文件。");
+		}
 		else if (id == kMoveNewGroup)
 		{
 			const ScriptRow target = mScripts[(size_t)aIndex];
 			const std::wstring root = WorkspaceRoot(target.workspaceId);
 			const std::string workspaceId = target.workspaceId;
-			auto validate = [root](const std::string &aName) -> std::string {
+			auto validate = [this, root, workspaceId](const std::string &aName) -> std::string {
 				std::string normalized;
 				if (!Workspaces::ValidateGroupName(aName, &normalized))
-					return "分组名称不能为空、包含 \\ / : * ? \" < > | 或控制字符，不能以点或空格结尾，也不能是 . 或 ..";
-				if (GetFileAttributesW((root + L"\\" + Wide(normalized)).c_str()) != INVALID_FILE_ATTRIBUTES)
-					return "同名文件夹已存在";
+					return "分组名称不能为空、包含 \\ / : * ? \" < > | = 或控制字符，不能以点或空格结尾，也不能是 . 或 ..";
+				const std::wstring folder = root + L"\\" + Wide(normalized);
+				const DWORD attrs = GetFileAttributesW(folder.c_str());
+				if (attrs != INVALID_FILE_ATTRIBUTES)
+				{
+					if (!(attrs & FILE_ATTRIBUTE_DIRECTORY) || (attrs & FILE_ATTRIBUTE_REPARSE_POINT))
+						return "同名路径已存在且不是普通文件夹";
+					bool visibleGroup = false;
+					const auto scan = mWorkspaceScans.find(workspaceId);
+					if (scan != mWorkspaceScans.end())
+						for (const std::string &group : scan->second.groups)
+							if (_stricmp(group.c_str(), normalized.c_str()) == 0)
+								visibleGroup = true;
+					for (const std::string &registered : mWorkspaces.RegisteredGroups(workspaceId))
+						if (_stricmp(registered.c_str(), normalized.c_str()) == 0)
+							visibleGroup = true;
+					if (visibleGroup)
+						return "同名分组已存在";
+				}
+				if (GetFileAttributesW((folder + L".ahk").c_str()) != INVALID_FILE_ATTRIBUTES)
+					return "已有同名根脚本；该分组的文件夹会被当成它的附件目录而无法显示，请换一个分组名";
 				return std::string();
 			};
 			ShowNameDialog("新建分组并移动", "",
@@ -9195,19 +9632,32 @@ void DeckWindow::ShowContextMenu(int aIndex)
 					if (!Workspaces::ValidateGroupName(aName, &normalized))
 						return;
 					const std::wstring folder = root + L"\\" + Wide(normalized);
-					if (!CreateDirectoryW(folder.c_str(), nullptr))
+					DWORD attrs = GetFileAttributesW(folder.c_str());
+					bool created = false;
+					if (attrs == INVALID_FILE_ATTRIBUTES)
 					{
-						const DWORD createError = GetLastError();
-						ReportOperationFailure("新建分组失败",
-							"无法创建文件夹（系统错误 " + std::to_string((unsigned long)createError)
-							+ "），脚本没有移动。");
+						if (!CreateDirectoryW(folder.c_str(), nullptr))
+						{
+							const DWORD createError = GetLastError();
+							ReportOperationFailure("新建分组失败",
+								"无法创建文件夹（系统错误 " + std::to_string((unsigned long)createError)
+								+ "），脚本没有移动。");
+							return;
+						}
+						created = true;
+					}
+					else if (!(attrs & FILE_ATTRIBUTE_DIRECTORY) || (attrs & FILE_ATTRIBUTE_REPARSE_POINT))
+					{
+						ReportOperationFailure("新建分组失败", "同名路径不是普通文件夹，现有内容未改动，脚本没有移动。");
 						return;
 					}
 					std::string error;
 					if (!mWorkspaces.RegisterGroup(workspaceId, normalized, &error))
 					{
-						RemoveDirectoryW(folder.c_str());
-						ReportOperationFailure("新建分组失败", error + "；已撤销刚创建的空文件夹，脚本没有移动。");
+						if (created)
+							RemoveDirectoryW(folder.c_str());
+						ReportOperationFailure("新建分组失败", error
+							+ (created ? "；已撤销刚创建的空文件夹，脚本没有移动。" : "；现有文件夹未改动，脚本没有移动。"));
 						return;
 					}
 					ScanScripts();
@@ -9232,6 +9682,8 @@ void DeckWindow::ShowGroupContextMenu(int aGroup)
 	const bool ungrouped = aGroup == ScriptGroups::kUngrouped;
 	if (!ungrouped && (aGroup < 0 || aGroup >= mDisplayGroups.Count()))
 		return;
+	const std::string workspaceId = mActiveWorkspaceId;
+	const std::string groupName = GroupName(aGroup);
 	const bool folded = GroupFolded(aGroup);
 	const bool running = GroupRunningCount(aGroup) > 0;
 
@@ -9261,6 +9713,18 @@ void DeckWindow::ShowGroupContextMenu(int aGroup)
 	if (!picked)
 		return;
 	const int id = (int)(intptr_t)picked->user_data();
+	// m254 follow-up: resolve the group again after the nested popup loop; a
+	// background/MCP-triggered rescan may have rebuilt or switched the view.
+	if (mActiveWorkspaceId != workspaceId)
+		return;
+	if (!ungrouped)
+	{
+		const int resolved = mDisplayGroups.Find(groupName);
+		if (resolved < 0)
+			return;
+		aGroup = resolved;
+	}
+	const bool runningNow = GroupRunningCount(aGroup) > 0;
 
 	switch (id)
 	{
@@ -9275,22 +9739,24 @@ void DeckWindow::ShowGroupContextMenu(int aGroup)
 		break;
 	case 3:
 	{
-		const std::string current = GroupName(aGroup);
-		if (running)
+		const std::string current = groupName;
+		if (runningNow)
 		{
 			ReportOperationFailure("重命名分组失败", "请先停止组内正在运行的脚本，再重命名分组 " + current + "。");
 			break;
 		}
-		const std::wstring root = WorkspaceRoot(mActiveWorkspaceId);
-		const std::string workspaceId = mActiveWorkspaceId;
+		const std::wstring root = WorkspaceRoot(workspaceId);
 		auto validate = [root, current](const std::string &aName) -> std::string {
 			std::string normalized;
 			if (!Workspaces::ValidateGroupName(aName, &normalized))
-				return "分组名称不能为空、包含 \\ / : * ? \" < > | 或控制字符，不能以点或空格结尾，也不能是 . 或 ..";
+				return "分组名称不能为空、包含 \\ / : * ? \" < > | = 或控制字符，不能以点或空格结尾，也不能是 . 或 ..";
 			if (_stricmp(normalized.c_str(), current.c_str()) == 0)
 				return std::string();
-			if (GetFileAttributesW((root + L"\\" + Wide(normalized)).c_str()) != INVALID_FILE_ATTRIBUTES)
+			const std::wstring folder = root + L"\\" + Wide(normalized);
+			if (GetFileAttributesW(folder.c_str()) != INVALID_FILE_ATTRIBUTES)
 				return "同名文件夹已存在";
+			if (GetFileAttributesW((folder + L".ahk").c_str()) != INVALID_FILE_ATTRIBUTES)
+				return "已有同名根脚本；重命名后的分组文件夹会被当成它的附件目录而无法显示，请换一个分组名";
 			return std::string();
 		};
 		ShowNameDialog("重命名分组文件夹", current, validate,
@@ -9349,6 +9815,7 @@ void DeckWindow::ShowGroupContextMenu(int aGroup)
 				follow(mEditPath);
 				follow(mConsolePath);
 				follow(mConsoleEditorPath);
+				follow(mPendingRestart);
 				ScanScripts();
 				RefreshList();
 				RebindHotkeys();
@@ -9359,8 +9826,8 @@ void DeckWindow::ShowGroupContextMenu(int aGroup)
 	}
 	case 4:
 	{
-		const std::string name = GroupName(aGroup);
-		if (running)
+		const std::string name = groupName;
+		if (runningNow)
 		{
 			ReportOperationFailure("删除分组失败", "请先停止组内正在运行的脚本，再删除分组 " + name + "。");
 			break;
@@ -9590,10 +10057,39 @@ void RemoveHotkeyEntry(std::vector<HotkeyEntry> &aEntries, const std::string &aN
 
 std::string DeckWindow::BindingOf(const ScriptRow &aRow) const
 {
+	// m256: no bindings means every lookup is a miss; do not build the
+	// workspace-qualified storage key just to scan an empty table.
+	if (mHotkeys.empty())
+		return std::string();
 	// m254: legacy bare keys are migrated once in MigrateLegacyHotkeys(); a
 	// grouped row never falls back to a bare leaf that may belong to a root
 	// script with the same name.
 	return HotkeyOf(mHotkeys, HotkeyStorageKey(aRow));
+}
+
+bool DeckWindow::PlainFunctionKeyClaimed(int aEventKey) const
+{
+	if (aEventKey < FL_F + 1 || aEventKey > FL_F + 12)
+		return false;
+	const unsigned int vk = 0x70u + (unsigned int)(aEventKey - (FL_F + 1));
+	const auto matches = [vk](const std::string &aText) {
+		if (aText.empty())
+			return false;
+		unsigned int mods = 0;
+		unsigned int key = 0;
+		std::string canonical;
+		std::string error;
+		if (!ParseAhkHotkey(aText, mods, key, canonical, error))
+			return false;
+		return key == vk
+			&& (mods & (kHotkeyAlt | kHotkeyControl | kHotkeyShift | kHotkeyWin)) == 0;
+	};
+	if (matches(HotkeyOf(mHotkeys, kWindowShowKey)))
+		return true;
+	for (const ScriptRow &row : mScripts)
+		if (matches(BindingOf(row)))
+			return true;
+	return false;
 }
 
 void DeckWindow::ToggleRow(int aIndex)
@@ -9720,11 +10216,17 @@ void DeckWindow::BeginHotkeyEdit(int aIndex)
 	}
 	const int line = LineOfIndex(aIndex);
 	if (line > 0 && mBrowser)
+	{
+		SuspendGlobalHotkeys();
 		mBrowser->BeginHotkeyRecord(line);
+	}
 }
 
 void DeckWindow::CommitInlineHotkey(int aIndex, const std::string &aText)
 {
+	// Recording just ended (commit or invalid key): restore registered hotkeys
+	// before deciding whether the table changes.
+	ResumeGlobalHotkeys();
 	if (aIndex < 0 || (size_t)aIndex >= mScripts.size())
 		return;
 	const ScriptRow &row = mScripts[(size_t)aIndex];
@@ -9740,6 +10242,9 @@ void DeckWindow::CommitInlineHotkey(int aIndex, const std::string &aText)
 		Append("[hotkey] " + row.name + "：" + error);
 		return;
 	}
+	// m254 follow-up: any save failure must restore the whole table, the menu
+	// labels and the registered hooks, not leave memory ahead of hotkeys.txt.
+	const std::vector<HotkeyEntry> before = mHotkeys;
 	// m090: one combo, one action. A new assignment takes the combo over: the
 	// action that owned it - a menu command or another script - is cleared
 	// instead of the edit being refused, so the table can never hold two rows
@@ -9780,7 +10285,12 @@ void DeckWindow::CommitInlineHotkey(int aIndex, const std::string &aText)
 	std::string saveError;
 	if (!SaveHotkeys(mHotkeyPath, mHotkeys, saveError))
 	{
-		Append("[hotkey] 保存失败：" + saveError);
+		mHotkeys = before;
+		ApplyMenuShortcuts();
+		RebindHotkeys();
+		RefreshList();
+		ReportOperationFailure("快捷键保存失败",
+			saveError + "。原有绑定和注册均已保留，请检查 hotkeys.txt 是否被占用或文件名是否含 = 等不可写入字符。");
 		return;
 	}
 	if (clearedMenu)
@@ -9806,6 +10316,7 @@ bool DeckWindow::ApplyShortcutRows(const std::vector<std::pair<std::string, std:
 	// invariant holds for whatever path wrote the table.
 	std::vector<std::pair<std::string, std::string>> rows = aRows;
 	MakeShortcutsUnique(rows);
+	const std::vector<HotkeyEntry> before = mHotkeys;
 
 	for (const auto &row : rows)
 	{
@@ -9849,7 +10360,12 @@ bool DeckWindow::ApplyShortcutRows(const std::vector<std::pair<std::string, std:
 	std::string error;
 	if (!SaveHotkeys(mHotkeyPath, mHotkeys, error))
 	{
-		Append("[hotkey] 保存失败：" + error);
+		mHotkeys = before;
+		ApplyMenuShortcuts();
+		RebindHotkeys();
+		RefreshList();
+		ReportOperationFailure("快捷键保存失败",
+			error + "。原有绑定和注册均已保留，请检查 hotkeys.txt 是否被占用或文件名是否含 = 等不可写入字符。");
 		return false;
 	}
 	// m088: the menu shows the binding that is now in force.
@@ -9906,19 +10422,33 @@ std::string DeckWindow::ScriptHotkeyKeyAt(int aIndex) const
 	return HotkeyStorageKey(mScripts[(size_t)aIndex]);
 }
 
-std::string DeckWindow::DisplayNameAt(int aIndex, int aReservePx)
+const std::string &DeckWindow::DisplayNameAt(int aIndex, int aReservePx)
 {
+	static const std::string kEmpty;
 	if (aIndex < 0 || (size_t)aIndex >= mScripts.size())
-		return std::string();
-	const std::string name = DisplayNameOf(mScripts[(size_t)aIndex].name);
-	// fl_width() needs a live font/DC; before the window is shown the design
-	// width is all we have. The 2 s beat re-measures as soon as it exists.
-	if (!shown())
-		return name;
+		return kEmpty;
+	const std::string &raw = mScripts[(size_t)aIndex].name;
 	// kColName is the name column (m230). 8px = the browser's own 3px inset +
 	// a right gap; aReservePx is the " *" that the editing row paints after it.
-	const int avail = mColumns[kColName] - 8 - aReservePx;
-	return EllipsizeName(name, avail);
+	// Before the window is shown, or before a real font is available, the key
+	// below deliberately misses so the caller gets the plain display name.
+	const bool ready = shown();
+	const int avail = ready ? mColumns[kColName] - 8 - aReservePx : -1;
+	const int fontSize = ready ? TextSize() : 0;
+	if (mDisplayNameCache.size() > mScripts.size())
+		mDisplayNameCache.resize(mScripts.size());
+	if (mDisplayNameCache.size() < mScripts.size())
+		mDisplayNameCache.resize(mScripts.size());
+	DisplayNameCacheEntry &entry = mDisplayNameCache[(size_t)aIndex];
+	if (entry.avail != avail || entry.fontSize != fontSize || entry.source != raw)
+	{
+		const std::string name = DisplayNameOf(raw);
+		entry.source = raw;
+		entry.avail = avail;
+		entry.fontSize = fontSize;
+		entry.shown = ready ? EllipsizeName(name, avail) : name;
+	}
+	return entry.shown;
 }
 
 std::string DeckWindow::ScriptBindingAt(int aIndex) const
@@ -9990,6 +10520,10 @@ void DeckWindow::MeasureColumnNeeds()
 	// m202 step 2: compare with the widest cell in each column - three metric
 	// readings (s9) and the hotkey binding (s10). Glyph columns carry icons,
 	// so their floor is also their preferred width.
+	// m256: most rows share the same display text (typically all unbound).
+	// Measure each distinct display form once per refresh instead of once per
+	// script; a real binding still wins by its own measured width.
+	std::map<std::string, int> measuredHotkeyWidths;
 	for (const int index : mVisible)
 	{
 		if (index < 0 || (size_t)index >= mScripts.size())
@@ -10005,10 +10539,18 @@ void DeckWindow::MeasureColumnNeeds()
 			if (px > need[kColCpu + which])
 				need[kColCpu + which] = px;
 		}
-		fl_font(FL_HELVETICA, TextSize());
 		const std::string hk = HotkeyDisplayText(BindingOf(mScripts[(size_t)index]));
-		const int px = DeckHeaderBox::kInset
-			+ (int)std::ceil(fl_width(hk.c_str())) + 4;
+		int px = 0;
+		const auto cached = measuredHotkeyWidths.find(hk);
+		if (cached != measuredHotkeyWidths.end())
+			px = cached->second;
+		else
+		{
+			fl_font(FL_HELVETICA, TextSize());
+			px = DeckHeaderBox::kInset
+				+ (int)std::ceil(fl_width(hk.c_str())) + 4;
+			measuredHotkeyWidths.emplace(hk, px);
+		}
 		if (px > need[kColHotkey])
 			need[kColHotkey] = px;
 	}
@@ -10038,6 +10580,47 @@ void DeckWindow::MeasureColumnNeeds()
 			mHeaderNeed[i] = headerWant;
 			grew = true;
 		}
+		if (want > mColumnNeed[i])
+		{
+			mColumnNeed[i] = want;
+			grew = true;
+		}
+	}
+	if (grew && mPaneW > 0)
+		LayoutListPane(mPaneX, mPaneY, mPaneW, mPaneH);
+}
+
+// m255: the 2 s resource beat only changes the three numeric columns; do not
+// re-measure every hotkey label or the whole table on that beat. This keeps
+// idle CPU flat when many scripts are imported and only one/few are running.
+void DeckWindow::MeasureResourceColumns()
+{
+	if (!shown())
+		return;
+	int need[kDeckColumnCount] = {};
+	for (const int index : mVisible)
+	{
+		if (index < 0 || (size_t)index >= mScripts.size())
+			continue;
+		if (mSessionResources.find(mScripts[(size_t)index].session) == mSessionResources.end())
+			continue;
+		for (int which = 0; which < 3; ++which)
+		{
+			const std::string text = ResourceCellText(index, which);
+			if (text.empty())
+				continue;
+			fl_font(FL_HELVETICA, SubTextSize());
+			const int px = DeckHeaderBox::kInset
+				+ (int)std::ceil(fl_width(text.c_str())) + 4;
+			if (px > need[kColCpu + which])
+				need[kColCpu + which] = px;
+		}
+	}
+	const int padding = 4;
+	bool grew = false;
+	for (int i = kColCpu; i <= kColMem; ++i)
+	{
+		const int want = ((need[i] + padding + 7) / 8) * 8;
 		if (want > mColumnNeed[i])
 		{
 			mColumnNeed[i] = want;
@@ -10184,7 +10767,16 @@ void DeckWindow::LoadHotkeyFile()
 	const std::vector<HotkeyIssue> issues = AuditHotkeys(mHotkeys);
 	for (const HotkeyIssue &issue : issues)
 		Append("[hotkey] " + issue.name + " " + issue.hotkey + "：" + issue.message);
-	MigrateLegacyHotkeys();
+	if (!mLegacyHotkeysMigrated)
+	{
+		// m254 follow-up: legacy bare-name migration is a one-time upgrade.
+		// Re-running it on every reload let an ambiguous orphan later attach
+		// itself to a single surviving grouped script. Persist the marker with
+		// the settings so old keys are never reassigned after this pass.
+		MigrateLegacyHotkeys();
+		mLegacyHotkeysMigrated = true;
+		mConfigDirty = true;
+	}
 }
 
 void DeckWindow::MigrateLegacyHotkeys()
@@ -10257,9 +10849,34 @@ void DeckWindow::MigrateLegacyHotkeys()
 		Append("[hotkey] 旧快捷键迁移后保存失败：" + error);
 }
 
+void DeckWindow::SuspendGlobalHotkeys()
+{
+	if (mHotkeysSuspended)
+		return;
+	mHotkeysSuspended = true;
+	mHotkeyTargets.clear();
+	if (mHooks.Window())
+		mHooks.UnregisterHotkeys();
+}
+
+void DeckWindow::ResumeGlobalHotkeys()
+{
+	if (!mHotkeysSuspended)
+		return;
+	mHotkeysSuspended = false;
+	RebindHotkeys();
+}
+
+void DeckWindow::CancelInlineHotkeyRecord()
+{
+	ResumeGlobalHotkeys();
+}
+
 void DeckWindow::RebindHotkeys()
 {
 	mHotkeyTargets.clear();
+	if (mHotkeysSuspended)
+		return; // captured combos belong to the recorder while it is active
 	if (!mHooks.Window())
 		return; // no control window: the hotkey half of the deck is unavailable
 	mHooks.UnregisterHotkeys();
@@ -10528,6 +11145,8 @@ void DeckWindow::HandleIntent(const NativeHooks::Intent &aIntent)
 	{
 	case NativeHooks::Intent::Kind::Hotkey:
 	{
+		if (mHotkeysSuspended)
+			break; // stale WM_HOTKEY already queued before recording began
 		// The window shortcut toggles the main window: a visible, restored deck
 		// hides through the same path as ESC/close; a hidden or minimised deck
 		// is restored and brought forward.
@@ -10748,6 +11367,7 @@ void DeckWindow::ApplyWidgetTheme()
 		editor->StyleScrollbars();
 	if (auto *console = dynamic_cast<DeckDisplay *>(mConsole))
 		console->StyleScrollbars();
+	mEditorRunButtonValid = false; // theme colours changed: next sync repaints
 }
 
 void DeckWindow::UpdateLineNumberWidth()
@@ -10934,10 +11554,11 @@ int DeckWindow::DispatchShortcut()
 		if (!Fl::test_shortcut((unsigned int)shortcut))
 			continue;
 		// The text commands belong to the editor. When another widget owns
-		// the keyboard (the find field, the list's filter), the key is not
-		// ours - pasting into the find field must not paste into the code.
+		// the keyboard (the list/filter/console), consume the key here so it
+		// can never fall through to Fl_Double_Window's menu-bar shortcut
+		// dispatch and edit the code behind the focused widget's back.
 		if (cmd.editorOnly && focus != mEditor)
-			continue;
+			return 1;
 		HandleMenu(cmd.id);
 		return 1;
 	}
@@ -11187,7 +11808,7 @@ void DeckWindow::OnScriptWritten(const std::string &aUtf8Path)
 		return;
 	if (FindScript(path) < 0)
 	{
-		AddScript(path);
+		ScanScripts();
 		RefreshList();
 	}
 	if (!mEditPath.empty() && SamePathI(mEditPath, path))
@@ -11238,7 +11859,11 @@ void DeckWindow::OnTick(void *aSelf)
 	// gutter width is: the buffer must not be queried while FLTK changes it.
 	if (self->mFindMatchesDirty)
 		self->UpdateFindMatches();
-	self->TrackSessions();
+	// m255: TrackSessions reports real state transitions only. The old tick
+	// rebuilt the whole list (sort/rows/labels/measure) ten times a second even
+	// with nothing running, so imported-script count alone burned CPU. Now the
+	// list is rebuilt on transitions; the 2 s beat only repaints numeric cells.
+	const bool sessionChanged = self->TrackSessions();
 
 	// m110: edge-triggered working-set trim. TrackSessions reaps finished
 	// sessions; when the count of live ones drops to zero, one 2 s one-shot
@@ -11272,11 +11897,21 @@ void DeckWindow::OnTick(void *aSelf)
 	// deltas over exactly this interval. The metric cells are painted from
 	// mSessionResources, so a changed reading only needs RefreshList() to
 	// redraw the browser and update the status line; no row is rebuilt.
-	if (now - self->mLastResourceCheck >= 2000)
+	// m255: host-only sampling is heavier (GPU PDH + private working-set walk),
+	// so with no live script the status resource line refreshes every 10 s
+	// instead of every 2 s. Running scripts keep the 2 s beat.
+	const ULONGLONG resourcePeriod = anyRunning ? 2000ULL : 10000ULL;
+	bool resourcesDue = sessionChanged; // clear stale row metrics on a finish
+	if (resourcesDue || now - self->mLastResourceCheck >= resourcePeriod)
 	{
-		self->mLastResourceCheck = now;
+		// First reading establishes only baselines (CPU delta=0, PDH needs two
+		// collects). Schedule the follow-up after ~1 s so the status bar shows
+		// real CPU/GPU almost immediately, then settle to 2 s or idle 10 s.
+		const bool firstSample = !self->mResourceSampledOnce;
+		self->mLastResourceCheck = firstSample ? (now >= resourcePeriod ? now - resourcePeriod + 1000 : 0) : now;
+		self->mResourceSampledOnce = true;
 		self->SampleResources();
-		self->RefreshList();
+		resourcesDue = true;
 	}
 	if (self->mEditDirty && !self->mToolEditPending && !self->mEditPath.empty() &&
 		now - self->mLastAutoSave >= (ULONGLONG)self->mAutoSaveMs)
@@ -11313,7 +11948,11 @@ void DeckWindow::OnTick(void *aSelf)
 		}
 	}
 
-	self->UpdateTrayTip();
+	if (sessionChanged || self->mTrayTipDirty)
+	{
+		self->mTrayTipDirty = false;
+		self->UpdateTrayTip(); // running count changes only on start/stop transitions
+	}
 
 	// m063/m064: what the tool threads are allowed to read, and what they asked
 	// the window to do. Both are cheap and must happen before the UI goes idle.
@@ -11328,8 +11967,22 @@ void DeckWindow::OnTick(void *aSelf)
 	const bool shown = self->visible() && !(hwnd && IsIconic(hwnd));
 	if (shown)
 	{
-		self->RefreshList();
-		self->UpdateStatus();
+		if (sessionChanged)
+		{
+			// State transition: running glyphs, group counts, sort-by-running,
+			// column caption and labels may all change.
+			self->RefreshList();
+		}
+		else if (resourcesDue)
+		{
+			// Only the numbers painted inside existing rows changed. No full
+			// RebuildView/label allocation/word-width pass on idle scripts.
+			if (!self->mSessionResources.empty())
+				self->MeasureResourceColumns();
+			if (self->mList)
+				self->mList->redraw();
+			self->UpdateStatus();
+		}
 	}
 
 	// m027 idle downgrade: 10 Hz is only worth it while the user is looking or

@@ -302,6 +302,22 @@ std::vector<ViewScriptRow> ScriptGroups::BuildRows(const std::vector<std::string
 		return rows;
 	}
 
+	// Resolve each script's group once. Walking the whole order again for every
+	// group turned a 20-group list into hundreds of thousands of key
+	// normalisations on every sort/fold refresh.
+	std::vector<std::vector<int>> members((size_t)Count());
+	std::vector<int> ungrouped;
+	for (const int index : aOrder)
+	{
+		if (!matched(index))
+			continue;
+		const int group = GroupOf(aKeys[(size_t)index]);
+		if (group >= 0 && group < Count())
+			members[(size_t)group].push_back(index);
+		else
+			ungrouped.push_back(index);
+	}
+
 	for (int g = 0; g < Count(); ++g)
 	{
 		// The header is drawn even when the group is empty or nothing matched:
@@ -310,27 +326,18 @@ std::vector<ViewScriptRow> ScriptGroups::BuildRows(const std::vector<std::string
 		rows.push_back({ViewRowKind::Group, g, -1});
 		if (mGroups[(size_t)g].collapsed)
 			continue;
-		for (const int index : aOrder)
-			if (matched(index) && GroupOf(aKeys[(size_t)index]) == g)
-				rows.push_back({ViewRowKind::Script, g, index});
+		for (const int index : members[(size_t)g])
+			rows.push_back({ViewRowKind::Script, g, index});
 	}
 
-	bool anyUngrouped = false;
-	for (const int index : aOrder)
-		if (matched(index) && GroupOf(aKeys[(size_t)index]) == kUngrouped)
-		{
-			anyUngrouped = true;
-			break;
-		}
-	if (!anyUngrouped)
+	if (ungrouped.empty())
 		return rows;
 
 	rows.push_back({ViewRowKind::Group, kUngrouped, -1});
 	if (mUngroupedCollapsed)
 		return rows;
-	for (const int index : aOrder)
-		if (matched(index) && GroupOf(aKeys[(size_t)index]) == kUngrouped)
-			rows.push_back({ViewRowKind::Script, kUngrouped, index});
+	for (const int index : ungrouped)
+		rows.push_back({ViewRowKind::Script, kUngrouped, index});
 	return rows;
 }
 

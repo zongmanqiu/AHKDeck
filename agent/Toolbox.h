@@ -24,6 +24,7 @@
 #include "core/Json.h"
 
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -68,6 +69,10 @@ public:
 	void SetEditorSink(EditorSink aSink) { mEditorSink = std::move(aSink); }
 	void SetNoteSink(NoteSink aSink) { mNoteSink = std::move(aSink); }
 	void SetWriteSink(WriteSink aSink) { mWriteSink = std::move(aSink); }
+	// m254: hidden write_script is a test-only internal branch. It stays
+	// unreachable through a normal MCP connection unless the host launched
+	// this process with the explicit mcp_gate opt-in env var.
+	void SetInternalWriteScriptEnabled(bool aEnabled) { mInternalWriteScript = aEnabled; }
 
 	// Cooperative cancel, checked inside the run/wait loops.
 	void Cancel() { mCancel = true; }
@@ -158,12 +163,14 @@ private:
 	WriteSink mWriteSink;
 	std::string mPendingEditor; // guarded by mCallMutex
 	std::atomic<bool> mCancel{false};
+	std::atomic<bool> mInternalWriteScript{false};
 
 	// The id table is shared by every caller, so it is guarded separately from
 	// mCallMutex (list_scripts must not block behind an 8-second run).
 	mutable std::mutex mScriptsMutex;
 	std::vector<ScriptEntry> mScripts;
-	int mNextScriptId = 1;
+	int mNextScriptId = 1; // monotonic within the process; never remap old ids
+	std::uint64_t mPolicyGeneration = 0;
 
 	std::mutex mCallMutex; // one tool at a time, for every transport
 

@@ -473,7 +473,7 @@ bool ValidateGroupFolderName(const std::string &aName, std::string &aNormalized)
 		|| aNormalized.back() == '.' || aNormalized.back() == ' ')
 		return false;
 	for (unsigned char c : aNormalized)
-		if (c < 0x20 || c == 0x7F || std::strchr("<>:\"/\\|?*", c))
+		if (c < 0x20 || c == 0x7F || std::strchr("<>:\"/\\|?*=", c))
 			return false;
 	return true;
 }
@@ -706,19 +706,32 @@ bool Workspaces::AddLocal(const std::wstring &aPath, const std::wstring &aScript
 			return false;
 		}
 	}
-	std::string id;
-	if (!MakeWorkspaceId(path, id))
+	std::string baseId;
+	if (!MakeWorkspaceId(path, baseId))
 	{
 		SetError(aError, "无法生成工作区 ID");
 		return false;
 	}
-	for (const Workspace &existing : mItems)
+	// Relocate keeps a workspace's source id while changing its path. Adding
+	// the old path back therefore collides with that retained id even though
+	// the path is free; assign a deterministic suffixed id instead of refusing
+	// a legitimate re-add. Existing case-sensitive stored ids are compared
+	// ASCII-insensitively, matching Load's duplicate rule.
+	std::string id = baseId;
+	for (int suffix = 2;; ++suffix)
 	{
-		if (existing.id == id)
+		bool clash = false;
+		for (const Workspace &existing : mItems)
 		{
-			SetError(aError, "工作区 ID 冲突");
-			return false;
+			if (SameNameNoCase(existing.id, id))
+			{
+				clash = true;
+				break;
+			}
 		}
+		if (!clash)
+			break;
+		id = baseId + "-" + std::to_string(suffix);
 	}
 	Workspace workspace;
 	workspace.id = std::move(id);
@@ -792,7 +805,7 @@ bool Workspaces::RegisterGroup(const std::string &id, const std::string &aName, 
 	std::string name;
 	if (!ValidateGroupFolderName(aName, name))
 	{
-		SetError(aError, "分组名称不能包含 \\ / : * ? \" < > |，也不能是 . 或 .. 或以点、空格结尾");
+		SetError(aError, "分组名称不能包含 \\ / : * ? \" < > | =，也不能是 . 或 .. 或以点、空格结尾");
 		return false;
 	}
 	for (const std::string &existing : *groups)
@@ -848,7 +861,7 @@ bool Workspaces::RenameRegisteredGroup(const std::string &id, const std::string 
 	std::string name;
 	if (!ValidateGroupFolderName(aNewName, name))
 	{
-		SetError(aError, "分组名称不能包含 \\ / : * ? \" < > |，也不能是 . 或 .. 或以点、空格结尾");
+		SetError(aError, "分组名称不能包含 \\ / : * ? \" < > | =，也不能是 . 或 .. 或以点、空格结尾");
 		return false;
 	}
 	size_t target = groups->size();

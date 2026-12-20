@@ -1123,6 +1123,9 @@ def main() -> int:
         env = dict(os.environ)
         env["AHKDECK_AUTOSAVE_MS"] = "600"
         env["AHKDECK_OPEN_SCRIPT"] = "mcp-autosave-probe.ahk"
+        # m254: write_script is hidden from normal MCP sessions; only this gate
+        # opts in so it can keep testing the internal write boundary.
+        env["AHKDECK_ALLOW_INTERNAL_WRITE_SCRIPT"] = "1"
         # m106: 64 KB is the smallest cap the engine accepts; the rotation cell
         # writes far past it, so the .1 sidecar is created for real.
         env["AHKDECK_LOG_CAP"] = "65536"

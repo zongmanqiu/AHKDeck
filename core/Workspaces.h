@@ -61,8 +61,10 @@ public:
 	// ancestor or descendant) with aScriptsRoot or aTempRoot. An empty managed
 	// root means that root is not configured. The generated id is
 	// "ws-" + 16 lowercase hex digits of FNV-1a 64 over the invariant-uppercase
-	// canonical path in UTF-8. Default alias is the leaf (drive root: full path).
-	// On failure nothing is stored and aOut is untouched.
+	// canonical path in UTF-8. If that id is still retained by another workspace
+	// (e.g. a relocated record whose old path is being re-added), a deterministic
+	// "-2", "-3", ... suffix is appended. Default alias is the leaf (drive root:
+	// full path). On failure nothing is stored and aOut is untouched.
 	bool AddLocal(const std::wstring &aPath, const std::wstring &aScriptsRoot,
 		const std::wstring &aTempRoot, Workspace *aOut, std::string *aError);
 
@@ -76,7 +78,7 @@ public:
 	// Group folder name rule shared by registration, renaming and migration:
 	// trims surrounding ASCII whitespace, requires valid UTF-8, a non-empty
 	// name other than "." or "..", no trailing dot or space, and no
-	// \ / : * ? " < > | or control characters. On success returns true and,
+	// \ / : * ? " < > | = or control characters. On success returns true and,
 	// when aOut is non-null, writes the normalised (trimmed) name. On failure
 	// returns false and clears aOut when aOut is non-null.
 	static bool ValidateGroupName(const std::string &aName, std::string *aOut = nullptr);
