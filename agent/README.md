@@ -2,6 +2,8 @@
 
 一句话：**工具的唯一定义处**。谁驱动这 23 个工具都行，实现与清单只有一份。
 
+> **0.8.0 工作区口径**：`DeckWindow::RefreshMcpPolicy()` 把默认根目录放在 `roots`，把分组后的默认脚本和全部已接入且启用的外部工作区现有脚本放入精确 `files`，并用 `fileLabels` 提供「工作区 / 相对路径」显示名。`Toolbox::RefreshScripts()` 只对默认根做平铺枚举，不调用旧布局迁移，也不递归外部工作区；`SetPolicy` 在路径集合或显示标签变化时作废旧编号（标签参与排序，别名改变可能重排 ID）。对已接入且启用的外部现有脚本，**公开 MCP 只能按短期 id 列出（`list_scripts`）、读取（`read_script`）与运行（`run_script`）**；不能按名称在外部目录创建、重命名或删除文件，也没有按 id 写外部脚本的公开工具（`write_script` 不在公开 `tools/list`）。修改外部脚本内容只有两条路：用户已在编辑器打开该文件，公开的 `edit_editor` / `patch_editor` 只改编辑区、由用户保存；或由宿主内部调用 `write_script(script=id)`。`write_script` 对只命中 `policy.files` 的外部路径现在也要求文件当前存在且是普通文件，磁盘上已删除或改名后、重新扫描前的旧路径不能再被写成新文件。
+
 ```
 Toolbox     23 个工具 + 中性工具定义（ToolDef）；线程安全；只经 core/AiPolicy 落盘
 McpServer   MCP stdio 端：换行分隔 JSON-RPC，stdout 只放协议帧，日志走 stderr
@@ -39,12 +41,16 @@ m065 把那个循环删了：模型、重试、上下文管理交给外部 MCP �
   所以也能看任意第三方程序。**不引入 UI Automation**：工具能看到的层级与 AHK 脚本用
   `Control*`／`SendMessage` 能操作的层级对齐。字段口径见 `docs\MCP界面量测.md`。
 
-- 模型只看脚本 **id**（`S1`…），看不到本机绝对路径（规则 9）。`list_scripts` 每次都重新枚举，
-  所以外部 agent 新建的文件下一句就能看见。
+- 模型只看脚本 **id**（`S1`…），看不到本机绝对路径（规则 9）。`list_scripts` 每次都重新枚举默认根目录，
+  所以外部 agent 放进默认 `Scripts\` 的现有文件下一句就能看见；分组后的内置脚本与外部工作区脚本由窗口经
+  `RefreshMcpPolicy()` 放进策略的精确 `files`，随宿主扫描/工作区变化更新，不靠 `list_scripts` 递归外部目录。
 - `edit_editor` 只写编辑区、不落盘；它把内容投回 UI 线程应用，并等一拍，
   保证紧随其后的 `run_editor` 跑的是刚写进去的文本，不是上一拍的旧缓冲。
-- `write_script`（落盘）**不在对外清单里**，只作为内部分支保留：`test/mcp_gate` 拿它验越界拒绝，
-  越界路径（`..`、盘符外、非 `.ahk`、设备名、备用数据流）一律拒绝。
+- `write_script`（落盘）**不在对外清单里**，只作为内部分支保留（`test/mcp_gate` 拿它验越界拒绝）：
+  越界路径（`..`、盘符外、非 `.ahk`、设备名、备用数据流）一律拒绝；按名称新建只允许默认 `Scripts\`；
+  内部按 `script=id` 与按 `name` 写外部脚本都会用当前策略重新校验路径：仅命中 `policy.files` 的路径必须
+  当前存在且是普通文件——文件在磁盘上被删除或改名后，重新扫描前的旧路径与旧 id 都不能再被写成新文件。公开 MCP 没有按 id 写外部脚本的工具，
+  外部脚本内容的修改见上文「工作区口径」。
 - 常驻脚本：`run_editor`/`run_script` 超时后回 `state:"running"` + 会话号，
   由调用方 `stop_script`。"跑通"的结构化 verdict 归 m062。
 - 写入回执（m101）：`edit_editor` / `write_script` 返回 `changed`、`lines_before`、

@@ -70,11 +70,12 @@ function Test-Rules([string]$text) {
         $bad += "a run path claims the console again"
     }
 
-    # 4. (m076) The owner is set in exactly two places: the editor-follow in
-    # SyncConsoleSelection, and the rename that moves a binding with the file.
+    # 4. (m076, 0.8.0) The owner is set only by editor-follow in
+    # SyncConsoleSelection, rename, and moving a script to another folder —
+    # all three retarget the same open editor file, never an arbitrary run path.
     $owners = ([regex]::Matches($text, "mConsolePath = ")).Count
-    if ($owners -ne 2) {
-        $bad += ("console ownership is assigned in " + $owners + " places (must be 2: editor-follow + rename)")
+    if ($owners -ne 3) {
+        $bad += ("console ownership is assigned in " + $owners + " places (must be 3: editor-follow + rename + move)")
     }
 
     # 5. The comment that once lied must still describe the code.

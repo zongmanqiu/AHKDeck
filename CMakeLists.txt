@@ -12,7 +12,7 @@ if(CMAKE_GENERATOR MATCHES "Makefiles")
     set(CMAKE_DEPENDS_USE_COMPILER FALSE)
 endif()
 
-project(AHKDeck VERSION 0.7.1 LANGUAGES C CXX RC)
+project(AHKDeck VERSION 0.8.0 LANGUAGES C CXX RC)
 
 # Static CRT (/MT): the shipped exe must run with ZERO VC++ redistributable
 # dependencies ("单 exe 即装即用"). CMP0091 NEW lets CMAKE_MSVC_RUNTIME_LIBRARY
@@ -87,6 +87,7 @@ add_library(core STATIC
     core/Housekeeping.cpp
     core/ZipPackage.cpp
     core/Elevation.cpp
+    core/Workspaces.cpp
 )
 # m212: ZipPackage validates the archive from its central directory with plain
 # C++ and extracts through the system Shell zip namespace (the Explorer code,
@@ -741,3 +742,17 @@ add_custom_target(deck_scripts ALL
     COMMAND ${CMAKE_COMMAND} -E make_directory
         "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/Scripts"
     COMMENT "Ensuring .build/Scripts exists")
+
+# External workspaces: JSON records + read-only local directory scanning.
+add_executable(test_workspaces
+    test/test_workspaces.cpp
+)
+target_link_libraries(test_workspaces PRIVATE core)
+if(MSVC)
+    target_compile_options(test_workspaces PRIVATE /W4 /WX)
+endif()
+set_target_properties(test_workspaces PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${AHKDECK_TEMP_BIN}"
+    RUNTIME_OUTPUT_DIRECTORY_DEBUG "${AHKDECK_TEMP_BIN}"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${AHKDECK_TEMP_BIN}")
+add_test(NAME workspaces COMMAND test_workspaces)

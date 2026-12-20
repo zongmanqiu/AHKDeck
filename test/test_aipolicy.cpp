@@ -160,6 +160,79 @@ int main()
 		RemoveDirectoryW(outside.c_str());
 	}
 
+	// m254-9: policy.files is a scan snapshot. A write may only reach a listed
+	// file that still exists as a plain file outside the roots; new files are
+	// allowed only under a root.
+	{
+		const std::wstring explicitDir = dir + L"\\explicit_only";
+		CreateDirectoryW(explicitDir.c_str(), nullptr);
+		const std::wstring explicitFile = explicitDir + L"\\listed.ahk";
+		HANDLE listed = CreateFileW(explicitFile.c_str(), GENERIC_WRITE, 0, nullptr,
+			CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+		Check(listed != INVALID_HANDLE_VALUE, "explicit file fixture created");
+		if (listed != INVALID_HANDLE_VALUE)
+			CloseHandle(listed);
+
+		wchar_t fullExplicit[MAX_PATH] = {0};
+		GetFullPathNameW(explicitFile.c_str(), MAX_PATH, fullExplicit, nullptr);
+		const std::wstring explicitFull(fullExplicit);
+
+		ahkdeck::AiScriptPolicy explicitPolicy;
+		explicitPolicy.roots.push_back(rootFull);
+		explicitPolicy.files.push_back(explicitFull);
+
+		error.clear();
+		Check(ahkdeck::ResolveAiScriptPath(explicitPolicy, explicitFull, true, canonical, error)
+			&& canonical == explicitFull, "existing explicit file outside roots allows write");
+		error.clear();
+		Check(ahkdeck::ResolveAiScriptPath(explicitPolicy, explicitFull, false, canonical, error)
+			&& canonical == explicitFull, "existing explicit file outside roots still resolves for read");
+
+		// A directory named like an .ahk file is not a regular script file.
+		const std::wstring fakeDir = explicitDir + L"\\folder.ahk";
+		if (CreateDirectoryW(fakeDir.c_str(), nullptr))
+		{
+			wchar_t fullFake[MAX_PATH] = {0};
+			GetFullPathNameW(fakeDir.c_str(), MAX_PATH, fullFake, nullptr);
+			const std::wstring fakeFull(fullFake);
+			ahkdeck::AiScriptPolicy dirPolicy;
+			dirPolicy.roots.push_back(rootFull);
+			dirPolicy.files.push_back(fakeFull);
+			error.clear();
+			const bool dirDenied = !ahkdeck::ResolveAiScriptPath(dirPolicy, fakeFull, true, canonical, error);
+			Check(dirDenied && canonical.empty() && !error.empty(),
+				"explicit .ahk directory outside roots is refused for write");
+			Check(error.find("regular file") != std::string::npos,
+				"directory denial explains it is not a regular file");
+		}
+		RemoveDirectoryW(fakeDir.c_str());
+
+		Check(DeleteFileW(explicitFull.c_str()) != FALSE
+			&& GetFileAttributesW(explicitFull.c_str()) == INVALID_FILE_ATTRIBUTES,
+			"explicit file fixture removed");
+		error.clear();
+		const bool deletedDenied = !ahkdeck::ResolveAiScriptPath(explicitPolicy, explicitFull, true, canonical, error);
+		Check(deletedDenied && canonical.empty(), "deleted explicit file outside roots refuses write");
+		Check(error.find("does not exist") != std::string::npos
+			&& error.find("refusing to create") != std::string::npos,
+			"deleted explicit file denial explains it will not be recreated");
+		Check(GetFileAttributesW(explicitFull.c_str()) == INVALID_FILE_ATTRIBUTES,
+			"refused write does not create the deleted explicit file");
+		error.clear();
+		Check(ahkdeck::ResolveAiScriptPath(explicitPolicy, explicitFull, false, canonical, error)
+			&& canonical == explicitFull,
+			"deleted explicit file still resolves for read (aForWrite=false unchanged)");
+
+		const std::wstring newUnderRoot = rootFull + L"\\fresh-created-by-write.ahk";
+		Check(GetFileAttributesW(newUnderRoot.c_str()) == INVALID_FILE_ATTRIBUTES,
+			"root fixture for a new file does not exist yet");
+		error.clear();
+		Check(ahkdeck::ResolveAiScriptPath(policy, newUnderRoot, true, canonical, error)
+			&& canonical == newUnderRoot,
+			"new absolute file under a root is allowed for write");
+		RemoveDirectoryW(explicitDir.c_str());
+	}
+
 	// UNC and \\?\ device paths are out of scope for the AI tools (m160).
 	error.clear();
 	Check(!ahkdeck::ResolveAiScriptPath(policy, L"\\\\localhost\\c$\\evil.ahk", true, canonical, error),

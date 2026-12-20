@@ -769,7 +769,18 @@ std::string RedactPaths(const std::string &aJsonl)
 void Toolbox::SetPolicy(const AiScriptPolicy &aPolicy)
 {
 	std::lock_guard<std::mutex> lock(mScriptsMutex);
+	const bool pathsChanged = mPolicy.roots != aPolicy.roots || mPolicy.files != aPolicy.files;
+	// Display labels participate in the table sort order, so an alias change can
+	// remap S1..Sn too; never keep ids pointing at a pre-rename order.
+	const bool changed = pathsChanged || mPolicy.fileLabels != aPolicy.fileLabels;
 	mPolicy = aPolicy;
+	if (changed)
+	{
+		// A changed workspace set or label order invalidates previously issued
+		// ids; the next list_scripts call rebuilds the table from the new policy.
+		mScripts.clear();
+		mNextScriptId = 1;
+	}
 }
 
 void Toolbox::Note(const std::string &aText) const
@@ -796,10 +807,12 @@ void Toolbox::RefreshScripts()
 {
 	std::vector<std::wstring> roots;
 	std::vector<std::wstring> files;
+	std::vector<std::string> fileLabels;
 	{
 		std::lock_guard<std::mutex> lock(mScriptsMutex);
 		roots = mPolicy.roots;
 		files = mPolicy.files;
+		fileLabels = mPolicy.fileLabels;
 	}
 
 	// Built off to the side and swapped in under the lock: list_scripts runs on
@@ -808,11 +821,9 @@ void Toolbox::RefreshScripts()
 
 	for (const auto &root : roots)
 	{
-		// m227: only Scripts\*.ahk is a script; Scripts\<名>\ is that script's own
-		// folder (attachments + output) and is never searched. Same rule as the
-		// window's scan, including the one-time lift of 0.4.x folder installs.
-		ahkdeck::MigrateLegacyScriptFolders(root);
-
+		// Root scan stays flat. Grouped built-in scripts and external scripts are
+		// supplied as explicit files by the window, so the MCP side never runs
+		// the legacy layout migration against a physical group folder.
 		WIN32_FIND_DATAW data;
 		const std::wstring pattern = root + L"\\*.ahk";
 		HANDLE find = FindFirstFileW(pattern.c_str(), &data);
@@ -831,8 +842,9 @@ void Toolbox::RefreshScripts()
 		FindClose(find);
 	}
 
-	for (const auto &file : files)
+	for (size_t i = 0; i < files.size(); ++i)
 	{
+		const std::wstring &file = files[i];
 		if (GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES)
 			continue;
 		const std::wstring leaf = LeafOf(file);
@@ -846,7 +858,11 @@ void Toolbox::RefreshScripts()
 			}
 		}
 		if (!duplicate)
-			found.push_back({std::string(), file, Utf8Of(leaf) + "（用户清单）"});
+		{
+			const std::string label = i < fileLabels.size() && !fileLabels[i].empty()
+				? fileLabels[i] : Utf8Of(leaf) + "（用户清单）";
+			found.push_back({std::string(), file, label});
+		}
 	}
 
 	std::sort(found.begin(), found.end(),
@@ -1807,6 +1823,13 @@ std::string Toolbox::ToolWriteScript(const Json &aArgs)
 		{
 			return ErrorResult("需要 script（覆盖）或 name（新建）").Dump();
 		}
+		// m254 follow-up: a table id is a snapshot too. Re-check the resolved
+		// target against the live policy so an external file removed/renamed on
+		// disk cannot be recreated through a stale id; roots may still create.
+		std::wstring checked;
+		if (!ResolveAiScriptPath(mPolicy, target, true, checked, error))
+			return ErrorResult("拒绝写入: " + error).Dump();
+		target = std::move(checked);
 	}
 
 	const bool existed = GetFileAttributesW(target.c_str()) != INVALID_FILE_ATTRIBUTES;
