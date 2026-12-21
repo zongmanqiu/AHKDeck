@@ -808,7 +808,7 @@ static void DeckErrorFileDetail(char *aJson, int &aLen, int aCap, Line *aLine, b
 		}
 	}
 	aLen += _snprintf(aJson + aLen, 16, "\",\"func\":\"");
-	DeckErrorFilePutT(aJson, aLen, aCap, g.CurrentFunc ? g.CurrentFunc->mName : _T(""));
+	DeckErrorFilePutT(aJson, aLen, aCap, g->CurrentFunc ? g->CurrentFunc->mName : _T(""));
 	aLen += _snprintf(aJson + aLen, 16, "\",\"source\":\"");
 	DeckErrorFilePutT(aJson, aLen, aCap, source_buf);
 	aLen += _snprintf(aJson + aLen, 16, "\",\"stack\":\"");
