@@ -12,7 +12,7 @@ if(CMAKE_GENERATOR MATCHES "Makefiles")
     set(CMAKE_DEPENDS_USE_COMPILER FALSE)
 endif()
 
-project(AHKDeck VERSION 0.8.1 LANGUAGES C CXX RC)
+project(AHKDeck VERSION 0.9.0 LANGUAGES C CXX RC)
 
 # Static CRT (/MT): the shipped exe must run with ZERO VC++ redistributable
 # dependencies ("单 exe 即装即用"). CMP0091 NEW lets CMAKE_MSVC_RUNTIME_LIBRARY
@@ -44,7 +44,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # Output policy (project AGENTS.md):
 #   * the shipped exe goes to <project>/.build - and only there;
 #   * every intermediate (build tree, test binaries) lives in <project>/.temp.
-# The CMake build tree itself is .temp/cmake_build (see build/4_build.bat).
+# The CMake build tree itself is .temp/cmake_build (see tools/build/4_build.bat).
 # ----------------------------------------------------------------------------
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/../.build")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_SOURCE_DIR}/../.build")
@@ -63,40 +63,41 @@ endif()
 
 # ----------------------------------------------------------------------------
 # core - pure logic layer. Must stay free of FLTK, windows.h GUI calls and the
-# engine; this is what keeps it unit-testable (see 目录结构说明.md).
+# engine; this is what keeps it unit-testable (see docs/maintainer/目录结构说明.md).
 # ----------------------------------------------------------------------------
 add_library(core STATIC
-    core/Version.cpp
-    core/AppPaths.cpp
-    core/TextFile.cpp
-    core/HelpIndex.cpp
-    core/LaunchPolicy.cpp
-    core/RunHistory.cpp
-    core/ProcProbe.cpp
-    core/Settings.cpp
-    core/Hotkeys.cpp
-    core/Json.cpp
-    core/AiPolicy.cpp
-    core/ValidatePreflight.cpp
-    core/Updater.cpp
-    core/ScriptCatalog.cpp
-    core/ScriptGroups.cpp
-    core/ScriptHeader.cpp
-    core/ExeCompiler.cpp
-    core/ResourceStats.cpp
-    core/Housekeeping.cpp
-    core/ZipPackage.cpp
-    core/Elevation.cpp
-    core/Workspaces.cpp
+    src/core/Version.cpp
+    src/core/AppPaths.cpp
+    src/core/TextFile.cpp
+    src/core/HelpIndex.cpp
+    src/core/LaunchPolicy.cpp
+    src/core/RunHistory.cpp
+    src/core/ProcProbe.cpp
+    src/core/Settings.cpp
+    src/core/Hotkeys.cpp
+    src/core/Json.cpp
+    src/core/AiPolicy.cpp
+    src/core/ValidatePreflight.cpp
+    src/core/Updater.cpp
+    src/core/ScriptCatalog.cpp
+    src/core/ScriptGroups.cpp
+    src/core/MarkdownLite.cpp
+    src/core/ScriptHeader.cpp
+    src/core/ExeCompiler.cpp
+    src/core/ResourceStats.cpp
+    src/core/Housekeeping.cpp
+    src/core/ZipPackage.cpp
+    src/core/Elevation.cpp
+    src/core/Workspaces.cpp
 )
 # m212: ZipPackage validates the archive from its central directory with plain
 # C++ and extracts through the system Shell zip namespace (the Explorer code,
 # present on every supported Win10/11) - no zip library is vendored, so the
 # reader API stays out of every other module and the exe stays small. The
 # namespace needs ole32/oleaut32 for the COM dispatch.
-target_include_directories(core PUBLIC "${CMAKE_SOURCE_DIR}")
+target_include_directories(core PUBLIC "${CMAKE_SOURCE_DIR}/src")
 # m094: the version has exactly ONE source - project(AHKDeck VERSION ...) above.
-# core/Version.h derives its constants from these macros and VersionString()
+# src/core/Version.h derives its constants from these macros and VersionString()
 # builds the text from them, so a bump is a one-line edit and the .rc follows
 # automatically. test_version.cpp no longer hardcodes the number.
 target_compile_definitions(core PUBLIC
@@ -119,7 +120,7 @@ endif()
 # shipped kernel file simply sits next to AHKDeck.exe.
 # ----------------------------------------------------------------------------
 add_library(engine STATIC
-    engine/DeckEngine.cpp
+    src/engine/DeckEngine.cpp
 )
 target_link_libraries(engine PUBLIC core user32)
 if(MSVC)
@@ -137,8 +138,8 @@ endif()
 # loop ever did.
 # ----------------------------------------------------------------------------
 add_library(agent STATIC
-    agent/Toolbox.cpp
-    agent/McpServer.cpp
+    src/agent/Toolbox.cpp
+    src/agent/McpServer.cpp
 )
 target_link_libraries(agent PUBLIC core engine)
 if(MSVC)
@@ -147,7 +148,7 @@ endif()
 
 # ----------------------------------------------------------------------------
 # ui - FLTK-based interface layer (m014).
-# The FLTK static library is built by build/4_build.bat from .3rd/fltk-1.4.5
+# The FLTK static library is built by tools/build/4_build.bat from .3rd/fltk-1.4.5
 # with /MT, so it links into the single shipped exe (no DLL next to it beyond
 # the kernel). The build tree lives in .temp per AGENTS.md rule 8.
 # ----------------------------------------------------------------------------
@@ -155,32 +156,33 @@ set(AHKDECK_FLTK_BUILD "${CMAKE_SOURCE_DIR}/../.temp/fltk-build")
 if(NOT EXISTS "${AHKDECK_FLTK_BUILD}/FLTKConfig.cmake")
     message(FATAL_ERROR
         "FLTK build tree missing at .temp/fltk-build. "
-        "Run build/4_build.bat first - it configures and builds FLTK before AHKDeck.")
+        "Run tools/build/4_build.bat first - it configures and builds FLTK before AHKDeck.")
 endif()
 list(APPEND CMAKE_PREFIX_PATH "${AHKDECK_FLTK_BUILD}")
 find_package(FLTK 1.4 REQUIRED NO_MODULE)
 
 add_library(deckui STATIC
-    ui/Theme.cpp
-    ui/NativeHooks.cpp
-    ui/DeckUI.cpp
-    ui/DeckTitleBar.cpp
-    ui/DeckFrame.cpp
-    ui/DeckDialog.cpp
-    ui/AboutDialog.cpp
-    ui/UpdateDialog.cpp
-    ui/ScriptDownloadDialog.cpp
-    ui/SubscribeDialog.cpp
-    ui/ScriptInfoDialog.cpp
-    ui/OptionsDialog.cpp
-    ui/SourceChoice.cpp
-    ui/WindowFrame.cpp
-    ui/WindowShadow.cpp
-    ui/ImeInPlace.cpp
-    ui/FltkErrorChannel.cpp
+    src/ui/Theme.cpp
+    src/ui/NativeHooks.cpp
+    src/ui/DeckUI.cpp
+    src/ui/DeckTitleBar.cpp
+    src/ui/DeckFrame.cpp
+    src/ui/DeckDialog.cpp
+    src/ui/AboutDialog.cpp
+    src/ui/MarkdownView.cpp
+    src/ui/UpdateDialog.cpp
+    src/ui/ScriptDownloadDialog.cpp
+    src/ui/SubscribeDialog.cpp
+    src/ui/ScriptInfoDialog.cpp
+    src/ui/OptionsDialog.cpp
+    src/ui/SourceChoice.cpp
+    src/ui/WindowFrame.cpp
+    src/ui/WindowShadow.cpp
+    src/ui/ImeInPlace.cpp
+    src/ui/FltkErrorChannel.cpp
 )
 # Theme.cpp defines g_popupCheckColor / g_borderColour, the two globals the
-# patched FLTK sources read but never define (patches/fltk-1.4.5).
+# patched FLTK sources read but never define (tools/patches/fltk-1.4.5).
 target_include_directories(deckui SYSTEM PUBLIC ${FLTK_INCLUDE_DIRS})
 target_link_libraries(deckui PUBLIC engine agent fltk::fltk fltk::images
     comctl32 ole32 shell32 gdi32 dwmapi user32 version imm32)
@@ -196,7 +198,7 @@ endif()
 # console at runtime instead of getting one from the subsystem.
 # ----------------------------------------------------------------------------
 add_executable(AHKDeck WIN32
-    main.cpp
+    src/main.cpp
 )
 target_link_libraries(AHKDeck PRIVATE core engine deckui)
 if(MSVC)
@@ -206,18 +208,18 @@ endif()
 
 # Windows VERSIONINFO (explorer "file version" fields). The template is
 # configured from project(VERSION) so a version bump touches CMakeLists.txt +
-# core/Version.h only; the generated .rc is an intermediate under .temp.
-configure_file("${CMAKE_SOURCE_DIR}/build/version_info.rc.in"
+# src/core/Version.h only; the generated .rc is an intermediate under .temp.
+configure_file("${CMAKE_SOURCE_DIR}/tools/build/version_info.rc.in"
                "${CMAKE_BINARY_DIR}/version_info.rc" @ONLY)
 # The .rc references these two by bare name; copy them next to the generated
 # .rc so rc.exe never needs an absolute source path.
-configure_file("${CMAKE_SOURCE_DIR}/ui/DeckIcon.h"
+configure_file("${CMAKE_SOURCE_DIR}/src/ui/DeckIcon.h"
                "${CMAKE_BINARY_DIR}/DeckIcon.h" COPYONLY)
-configure_file("${CMAKE_SOURCE_DIR}/image/autohotkey.ico"
+configure_file("${CMAKE_SOURCE_DIR}/assets/image/autohotkey.ico"
                "${CMAKE_BINARY_DIR}/autohotkey.ico" COPYONLY)
-configure_file("${CMAKE_SOURCE_DIR}/image/WeChatPay.svg"
+configure_file("${CMAKE_SOURCE_DIR}/assets/image/WeChatPay.svg"
                "${CMAKE_BINARY_DIR}/WeChatPay.svg" COPYONLY)
-configure_file("${CMAKE_SOURCE_DIR}/image/ALiPay.svg"
+configure_file("${CMAKE_SOURCE_DIR}/assets/image/ALiPay.svg"
                "${CMAKE_BINARY_DIR}/ALiPay.svg" COPYONLY)
 target_sources(AHKDeck PRIVATE "${CMAKE_BINARY_DIR}/version_info.rc")
 
@@ -228,7 +230,7 @@ target_sources(AHKDeck PRIVATE "${CMAKE_BINARY_DIR}/version_info.rc")
 # distributed product (GPL-2.0 requires the copy to travel with the program).
 # m119: LICENSE and THIRD-PARTY-NOTICES.md are part of the distribution as well,
 # so the .build folder is already the complete release whitelist (see
-# build/打包清单.md); the packaging step only copies, never invents files.
+# tools/build/打包清单.md); the packaging step only copies, never invents files.
 #
 # m224: staging is an always-run target, not AHKDeck's POST_BUILD. A docs-only
 # or catalog-only change never relinks the exe, so POST_BUILD did not fire and
@@ -245,7 +247,7 @@ set(AHKDECK_KERNEL_OFFICIAL "${CMAKE_SOURCE_DIR}/../.temp/kernel_official/AutoHo
 #
 # m192 P4: exactly ONE interpreter PE ships next to AHKDeck.exe. The engine
 # spawns <exeDir>\AutoHotkey64.exe once per session (NO_TRAY + JSON error/menu
-# bridges), and core/ExeCompiler.cpp bundles every compiled script into a copy
+# bridges), and src/core/ExeCompiler.cpp bundles every compiled script into a copy
 # of that very image - the editor and the compiled exe are the same interpreter.
 # The old m172/m190 layout staged a second AutoHotkey64.exe under tools\ for the
 # compiler and an AutoHotkey64.dll for the in-process kernel; both were retired
@@ -265,8 +267,9 @@ set(AHKDECK_STAGE_COMMANDS
     COMMAND ${CMAKE_COMMAND} -E make_directory "${AHKDECK_STAGE_DIR}/docs"
     COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_SOURCE_DIR}/docs" "${AHKDECK_STAGE_DIR}/docs"
+    COMMAND ${CMAKE_COMMAND} -E remove_directory "${AHKDECK_STAGE_DIR}/docs/maintainer"
     COMMAND ${CMAKE_COMMAND} -E copy_directory
-            "${CMAKE_SOURCE_DIR}/licenses" "${AHKDECK_STAGE_DIR}/licenses"
+            "${CMAKE_SOURCE_DIR}/assets/licenses" "${AHKDECK_STAGE_DIR}/licenses"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/LICENSE" "${AHKDECK_STAGE_DIR}/LICENSE"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -287,7 +290,7 @@ add_custom_target(AHKDeckStage ALL ${AHKDECK_STAGE_COMMANDS}
 add_dependencies(AHKDeck AHKDeckStage)
 
 # ----------------------------------------------------------------------------
-# Tests (ctest gate - build/5_test.bat fails on any failing test).
+# Tests (ctest gate - tools/build/5_test.bat fails on any failing test).
 # Test binaries are intermediates: they go to .temp/bin, never .build.
 # ----------------------------------------------------------------------------
 enable_testing()
@@ -544,6 +547,20 @@ set_target_properties(test_scriptgroups PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY_RELEASE "${AHKDECK_TEMP_BIN}")
 add_test(NAME scriptgroups COMMAND test_scriptgroups)
 
+# m257: closed Markdown subset used by release notes in update.json.
+add_executable(test_markdown
+    test/test_markdown.cpp
+)
+target_link_libraries(test_markdown PRIVATE core)
+if(MSVC)
+    target_compile_options(test_markdown PRIVATE /W4 /WX)
+endif()
+set_target_properties(test_markdown PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${AHKDECK_TEMP_BIN}"
+    RUNTIME_OUTPUT_DIRECTORY_DEBUG "${AHKDECK_TEMP_BIN}"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${AHKDECK_TEMP_BIN}")
+add_test(NAME markdown COMMAND test_markdown)
+
 # m172: the exe compiler wrapper. Pure arms always run; the end-to-end arms
 # drive the staged official compiler when it is present and SKIP otherwise.
 # cwd = .temp/execompiler_gate; the wrapper's OWN temp capture files live
@@ -581,7 +598,7 @@ set_tests_properties(execompiler PROPERTIES
 set(AHKDECK_GATE_DIR "${CMAKE_SOURCE_DIR}/../.temp/session_gate")
 file(MAKE_DIRECTORY "${AHKDECK_GATE_DIR}")
 # m192: the kernel is the official interpreter EXE (patched), built by
-# build_kernel.bat into .temp/kernel_official. P2 gates point at it directly;
+# tools/build/build_kernel.bat into .temp/kernel_official. P2 gates point at it directly;
 # P4 switches the shipped layout (.build root + tools retirement).
 set(AHKDECK_KERNEL_EXE "${CMAKE_SOURCE_DIR}/../.temp/kernel_official/AutoHotkey64.exe")
 set(AHKDECK_PROBE_DIR "${CMAKE_SOURCE_DIR}/test/session_gate/probe")
@@ -636,6 +653,12 @@ add_test(NAME no_console COMMAND powershell -NoProfile -ExecutionPolicy Bypass
 # m072: AGENTS.md rule 2 needs a machine reader - the source tree holds
 # hand-written sources only, never a compiler/interpreter artifact. It
 # self-tests against a tree that MUST go red before it is trusted.
+# p029: portable writes - automatic state must stay under the exe directory.
+add_test(NAME portable_writes COMMAND "${CMAKE_COMMAND}" -E echo
+    "portable-writes: checked by 5_test.bat shipping gate")
+set_tests_properties(portable_writes PROPERTIES
+    LABELS "shipping"
+    TIMEOUT 60)
 add_test(NAME source_tree COMMAND powershell -NoProfile -ExecutionPolicy Bypass
     -File "${CMAKE_SOURCE_DIR}/test/shipping_gate/check_source_tree.ps1"
     -Root "${CMAKE_SOURCE_DIR}")
@@ -666,7 +689,7 @@ add_test(NAME single_kernel_selftest COMMAND powershell -NoProfile -ExecutionPol
     -KernelDir "${CMAKE_SOURCE_DIR}/../.temp/kernel_official"
     -SelfTest)
 
-# m202: core/Version.h::kKernelVersion is the single source for every place
+# m202: src/core/Version.h::kKernelVersion is the single source for every place
 # the product names the official kernel. This gate asserts it still matches
 # the pinned upstream tag (deps.txt), the ahkversion.h patch (string + numeric
 # tuple) and the ProductVersion of the shipped AutoHotkey64.exe. -SelfTest
@@ -725,6 +748,15 @@ else()
         ENVIRONMENT "${MCP_TEST_ENV}"
         LABELS "gui"
         TIMEOUT 180)
+    # m258: headless working copy - ID targeting, dirty preview isolation,
+    # explicit save with backup, idempotence, conflict refusal and real run.
+    add_test(NAME mcp_headless COMMAND "${AHKDECK_PYTHON}"
+        "${CMAKE_SOURCE_DIR}/test/mcp_gate/test_headless_edit.py"
+        "${AHKDECK_MCP_DIR}/headless")
+    set_tests_properties(mcp_headless PROPERTIES
+        WORKING_DIRECTORY "${AHKDECK_MCP_DIR}"
+        ENVIRONMENT "${MCP_TEST_ENV}"
+        TIMEOUT 120)
 endif()
 
 # ----------------------------------------------------------------------------

@@ -1,8 +1,8 @@
 # 界面量测：inspect_ui、capture_ui、ui_pixel、ui_diff、send_input、assert_ui 与 wait_ui
 
 这七个工具回答同一个问题：**我刚写的界面，实际落在屏幕上的哪里、长什么样，交互对不对。**
-它们分三组：**测量组**（inspect_ui 给几何与控件树／capture_ui 给整窗像素／ui_pixel 给单点颜色／ui_diff 比对两帧像素）与**断言组**（assert_ui 判定条件、wait_ui 有界等待）是只读的——不激活目标窗口、不改样式、不发输入；
-**send_input 是唯一的写入工具**，会向目标窗口发送键鼠输入。用之前先看清这一条，别把交互工具当只读量具。
+它们分三组：**测量组**（inspect_ui 给几何与控件树／capture_ui 给整窗像素／ui_pixel 给单点颜色／ui_diff 比对两帧像素）与**断言组**（assert_ui 判定条件、wait_ui 有界等待）对目标窗口只读——不激活目标窗口、不改样式、不发输入；
+**send_input 是唯一改变目标窗口状态的工具**，会向目标窗口发送键鼠输入。用之前先看清这一条，别把交互工具当只读量具。
 
 只有在要核对布局时才需要读这一份；平时写脚本、跑脚本看 [MCP接入](MCP接入.md) 就够了。
 
@@ -14,8 +14,8 @@
 - 想核实某个像素是不是设计里的那个颜色。
 - 想知道列表里是哪几行、勾选框勾没勾、滑块停在哪、当前选了第几个页签。
 
-不需要用它的时候：纯粹的逻辑错误、语法错误、热键不响应——那些看
-`get_session_output` 的报错更快。
+不需要用它的时候：纯粹的逻辑错误、语法错误——那些看 `get_session_output` 的报错更快；
+热键/输入在管理员程序里没反应时先用 `check_input_target` 看 UIPI 提权状态。
 
 ## inspect_ui
 
@@ -33,7 +33,7 @@ rows      可选     items=true 时最多返回多少行，默认 50，上限 20
 `session` / `hwnd` / `pid` 三选一：`session` 看本宿主的脚本；`hwnd` 或 `pid` 看任何别的程序
 （写「操作某个软件」的脚本时，先用它看清对方窗口里有什么）。
 
-返回：
+返回（下列数值仅示字段结构，不代表同一真实窗口的同机矩形）：
 
 ```json
 {
@@ -152,7 +152,7 @@ rows      可选     items=true 时最多返回多少行，默认 50，上限 20
 - **`DTM_GETSYSTEMTIME` 成功返回 `GDT_VALID`（0），失败是 `GDT_ERROR`（−1）**，
   而 `MCM_GETCURSEL` 成功返回非零。两者「成功」的约定相反，按 BOOL 统一判断会把日期全丢掉。
 - **`UDM_GETPOS` 的错误标志在高字**，非零时低字不是有效位置，不能报出来。
-- 每次发送都带 100 ms 超时：对方卡死时工具不跟着卡住，代价是那一格读不到。
+- 条目读取消息通常带 100 ms 超时；`Edit` 正文的 `WM_GETTEXT` 单独 40 ms：对方卡死时工具不跟着卡住，代价是那一格读不到。
 
 ## capture_ui
 
@@ -161,7 +161,8 @@ session   必需   会话编号
 window    可选   第几个可见顶层窗口，默认 0（序号与 inspect_ui 的 windows 一致）
 rect      可选   只截一块，客户区坐标 "x,y,w,h"，与 inspect_ui 的 client 同口径
 stable    可选   连续相同帧数（≥2 启用）：反复重截直到画面连续 N 帧不变，防「截到重绘中间态」；
-                 stable_timeout 默认 3000ms。滚轮/点击后马上截图时建议 stable=2
+                 滚轮/点击后马上截图时建议 stable=2
+ stable_timeout 可选 stable 生效时最长等待毫秒，默认 3000，上限 10000
 wait_ms   可选   等窗口出现的最长毫秒，默认 1500，上限 5000
 ```
 
@@ -220,12 +221,13 @@ HISTORY 或测试断言**。
 
 ## assert_ui / wait_ui（判定，不靠肉眼）
 
-前四个工具负责「看」和「动」，这两个负责「判」：内部调同一个 `inspect_ui` 拿快照，
+其余五个工具负责「看」和「动」，这两个负责「判」：内部调同一个 `inspect_ui` 拿快照，
 再按 `checks` 逐项求值，工具直接返回 `verdict=pass/fail`。`ok=true` 只表示工具调用成功，
 **`verdict` 才是断言结论**——脚本测试可以直接拿它当硬断言，不必自己解析界面树再判断。
 
     session/hwnd/pid  三选一，与 inspect_ui 完全相同
-    items/rows/max/wait_ms  透传给内部 inspect_ui
+    assert_ui: items/rows/max/wait_ms 透传给内部 inspect_ui；
+               wait_ui 无 wait_ms，每轮内部固定 wait_ms=0，另用 timeout_ms/interval_ms 控制等待
     checks            必填，非空数组，最多 64 项
     timeout_ms        wait_ui 专用，默认 3000，上限 15000
     interval_ms       wait_ui 专用，默认 100，范围 30-1000
@@ -314,7 +316,7 @@ x,y,w,h 逐行对一遍，只报对不上的那几行。
 
 ## 边界
 
-- 只列**可见**窗口。脚本藏起来的主窗口、`+Hidden` 的 Gui 不会出现在结果里。
+- `session` / `pid` 路径只列**可见**顶层窗口；脚本藏起来的主窗口、`+Hidden` 的 Gui 不会出现。显式 `hwnd` 是调用方指定，隐藏窗口也会返回。
 - 只列**该会话**的窗口：按脚本进程归属（m192 起内核是独立子进程），不会把宿主的界面或别的会话混进来。
 - 深度上限 8 层，够 §10 用；更深的结构会被截断，`truncated` 不一定为真（这是笔数上限，不是深度标记）。
 - 读不到 `Edit` 正文时不报错，给 `""`——读正文走 `WM_GETTEXT` 且带 40ms 超时，

@@ -4,7 +4,7 @@
 > 配色 / 字号 / 坐标 / 框线的**设计标准**在 [`UI规范.md`](UI规范.md)（令牌 §10.2、版式 §10.3、框线 §10.4）；
 > **本组件的配方代码在本文末尾附录**；踩坑证据在 [`UI踩坑.md`](UI踩坑.md)。
 >
-> 所有结论都有实测证据，出处是 [`UI踩坑.md`](UI踩坑.md) 的 K1–K50 表，本文按组件把它们
+> 所有结论都有实测证据，出处是 [`UI踩坑.md`](UI踩坑.md) 的 K1–K53 表，本文按组件把它们
 > 重新编组，方便「我要用 X，X 有什么坑」式查阅。**K 编号指 [`UI踩坑.md`](UI踩坑.md) 的表项。**
 >
 > 通用前提（§10.1）：脚本跑在自带 v6 manifest 的独立子进程里；自绘不是因为缺 manifest，
@@ -34,7 +34,7 @@
 7. **只写 `c` 不写 `Background` = 系统灰底**：Text/Static 色块若只给了 `c<颜色>`（文字色）
    而没给 `Background<颜色>`，底色不是透明也不是父窗口色，而是 `COLOR_BTNFACE`（经典灰
    `#F0F0F0`）。上游源码坐实：只有文字色时 `WM_CTLCOLORSTATIC` 返回 `GetSysColorBrush(COLOR_BTNFACE)`
-   （`script_gui.cpp:9004-9008`）。**所以每个色块必须 `Background`+`c` 一起写**——这不是风格
+   （`.3rd/AutoHotkey-v2.0.31-src/source/script_gui.cpp:8840,8895-8896`）。**所以每个色块必须 `Background`+`c` 一起写**——这不是风格
    偏好，是 Win32 的默认行为。checkbox/radio 更极端：根本不支持 `BackgroundTrans`，必须显式给底色。
 
 **验证刷新类问题的唯一方法**：真机截图逐像素读（方法见 [`脚本开发流程.md`](脚本开发流程.md) §6），
@@ -112,8 +112,7 @@
 
 - `ShowScrollBar(FALSE)` 藏原生条**会顺带摘掉 `WS_VSCROLL` 样式位**：之后滚轮/翻页键全哑、
   滚动范围塌 0（K29）。所以行数/可视行数/首行号**自己维护**，滚轮与翻页键 `OnMessage` 接管。
-- 隐藏动作放在会重算滚动范围的动作（`Move`/`Add`/`Delete`/`ModifyCol`）**之后**，且每次滚动
-  （`LVM_ENSUREVISIBLE` 会把样式位置回，K34）结束当场再藏一次；`Sync` 60ms 只作兜底。
+- **根治原生灰条**：`SetWindowSubclass` 在首次 Layout/填表前给 ListView 挂 `WM_NCCALCSIZE`，计算 NC 空间时临时摘掉 `0x00300000`、算完恢复，关闭时 `RemoveWindowSubclass`（K51）。`ShowScrollBar(...false)` 仅作保险丝，不能再把「出现后再藏再擦 + Sync 兜底」当根治。
 - **可视行数只在一个地方算**：`Layout()` 里 `Move` 完列表后再取 `LVM_GETCOUNTPERPAGE`，
   别处读缓存——`Move` 后立刻取拿到的是过期值（K43）。
 - **横向滚动是死路**：横向 `LVM_SCROLL` 不生效且参数语义不同（K30）。撤掉横向条，列宽做进视口。
@@ -400,11 +399,8 @@ SetTimer(ObjBindMethod(gScroll, "Sync"), 60)
 | 同步周期 | 60ms | 只查样式位 + 兜原生条 |
 | 拖动周期 | 20ms | 轮询 `GetCursorPos` + `GetKeyState("LButton","P")` |
 
-- **隐藏**用 `ShowScrollBar(lv, SB_VERT, false)`，**不要** `-VScroll`：去掉样式后控件不再维护
-  滚动范围，只隐藏则范围与滚动都保留。
-- **隐藏不是一次性的**（K22）：`Move`/`Add`/`Delete`/`ModifyCol`/`LVM_SCROLL` 每次都会把
-  `WS_HSCROLL`/`WS_VSCROLL` 置回来，原生条会和自绘条**同时出现**。这些动作之后都要再
-  `ShowScrollBar(...false)` 一次，`Sync` 每拍按样式位（`GWL_STYLE & 0x00300000`）兜底。
+- **根治**是挂 `WM_NCCALCSIZE` 子类（K51）：首次 Layout/填表前 `SetWindowSubclass`，NC 空间计算时临时摘掉 `0x00300000`、算完恢复，关闭时 `RemoveWindowSubclass`；原生条分不到 NC 空间。
+- `ShowScrollBar(lv, SB_VERT, false)` 仅作保险丝，**不要** `-VScroll`：去掉样式后控件不再维护滚动范围。旧做法靠每次 `Move`/`Add`/`Delete`/`ModifyCol`/`LVM_SCROLL` 后再藏并让 `Sync` 兜底，K51 已证明不能根治灰条残影。
 - **读**范围 `GetScrollInfo`（竖=行，横=像素）；滑块 `len = 轨道长 × page / (max−min+1)`，
   下限 24px；起点 `frac = pos / (max−page+1)`。
 - **滚**统一走 `LVM_SCROLL(0x1014)` 像素增量（竖 = Δ行 × 行高，行高由 `LVM_GETITEMRECT` 取），
@@ -421,7 +417,7 @@ SetTimer(ObjBindMethod(gScroll, "Sync"), 60)
   清空列表时把横向位置归零。
 - 关闭窗口时**先 `Stop()` 再 `Destroy()`**，否则下一拍报「The control is destroyed」（K21）。
 
-完整实现（拖动、翻页、滚轮转发、定时同步、每次动作后补隐藏）见
+完整实现（拖动、翻页、滚轮转发、定时同步、`WM_NCCALCSIZE` 子类）见
 `文件时间修改` 的 `class FlatScroll`，整段复制即可。
 
 > **2.4.6 起这份配方换了内核**（K29/K30）：不再依赖原生滚动条的范围 —— 摘掉
@@ -429,6 +425,7 @@ SetTimer(ObjBindMethod(gScroll, "Sync"), 60)
 > 行数 / 可视行数 / 首行号，滚动走 `LVM_ENSUREVISIBLE`，滚轮与翻页键由脚本侧
 > `OnMessage(0x20A)` / `OnMessage(0x100)` 接管；横向条撤掉、列宽做进视口。
 > 复制时连同脚本侧的 `OnBarWheel` / `OnBarKey` 一起复制，别只抄类。
+> **K51 根治项**：同时复制 `WM_NCCALCSIZE` 子类；`ShowScrollBar` / `HideNative` 只留作保险丝，不再视为根治。
 
 **批量填表（几百行以上）：填表期间把列表整个藏起来**
 
@@ -575,7 +572,7 @@ PaintCaption() {
 | 按钮 | Text 两层色块 | 本文附录 | K19/K25/K26/K28/K32 |
 | 勾选框 | FlatCheck | 本文附录 | K16 |
 | 输入框 | Multi+裁边+SETRECT | 本文附录 | K5/K6 |
-| 列表 | ListView+外框+自绘列头/滚动条 | 本文附录 | K7/K27/K29–K31/K34–K36/K39/K42–K50 |
+| 列表 | ListView+外框+自绘列头/滚动条 | 本文附录 | K7/K27/K29–K31/K34–K36/K39/K42–K51 |
 | 日期时间 | ClipField+Text 按钮 | 本文附录 | K14/K17 |
 | 滑块 | FlatTrack | 夜灯源码 | K20/K23/K24/K33 |
 | 右键菜单 | Menu.Show() 无参 | 硬件信息源码 | K45/K46 |

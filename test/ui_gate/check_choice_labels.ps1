@@ -94,7 +94,7 @@ if ([string]::IsNullOrEmpty($Root)) {
     $Root = Split-Path (Split-Path (Split-Path (Split-Path $MyInvocation.MyCommand.Path -Parent) -Parent) -Parent) -Parent
 }
 
-$files = @(Get-ChildItem -Path (Join-Path $Root ".main\ui") -Filter "*.cpp" -File -ErrorAction SilentlyContinue)
+$files = @(Get-ChildItem -Path (Join-Path $Root ".main\src\ui") -Filter "*.cpp" -File -ErrorAction SilentlyContinue)
 if ($files.Count -eq 0) {
     Write-Output "choice labels: NO SOURCE FILES SCANNED - the gate is blind"
     exit 1

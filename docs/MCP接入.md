@@ -6,8 +6,10 @@ AHKDeck 自带一个 **MCP stdio 端点**，实现的是标准 MCP 协议，**�
 挂到支持 MCP 的 AI 客户端（Trae、Qoder、WorkBuddy、Claude Desktop、Cursor…）之后，AI 可以：
 
 - 列出脚本库、按 ID 读取脚本；
-- 往编辑区写脚本（不落盘，等人检查）；
-- 运行编辑区 / 运行已有脚本，**拿到内核原话的报错：行号 + 那一行原文 + 调用链**；
+> **m258：界面不再有编辑器。MCP 使用后台工作缓冲**：`edit_editor(script=id, content=…)` 从受管脚本的磁盘基线载入并整文替换（不落盘）；省略 `script` 时使用/创建未命名缓冲。`patch_editor(script=id?, edits=[…])` 小改同一缓冲；`check_editor / validate_editor / run_editor` 检查或试跑该缓冲。确需修改磁盘时调用 `save_script(script=id)`：仅限受管 `Scripts` 内现有脚本，保存前核对基线并先备份；外部工作区只读。下文旧“编辑区/用户手动保存/同目录预览”表述由本节取代。
+
+- 往后台工作缓冲写脚本（不落盘，用 `save_script` 显式保存）；
+- 运行后台工作缓冲 / 运行已有脚本，**拿到内核原话的报错：行号 + 那一行原文 + 调用链**；
 - 读会话输出、停止常驻脚本；
 - **量出脚本窗口的控件树与像素色**，核对布局到底落在哪。
 
@@ -25,7 +27,7 @@ AHKDeck 是一个**标准 MCP stdio 服务**。任何支持 MCP stdio 的客户�
 不想手写 JSON 时，程序提供两条便捷命令帮你把上面两个字段写进本机配置：
 
 ```bat
-AHKDeck.exe --mcp-init                  :: 打印通用配置块，粘贴到任意 MCP 客户端
+AHKDeck.exe --mcp-init                  :: 打印 WorkBuddy / Claude Code / Cursor 三份配置块（同一 mcpServers 结构，可改用于其他客户端）
 AHKDeck.exe --mcp-install workbuddy     :: 可选：写入 WorkBuddy 配置
 AHKDeck.exe --mcp-install claude        :: 可选：Claude Code（~/.claude.json）
 AHKDeck.exe --mcp-install cursor        :: 可选：Cursor（~/.cursor/mcp.json）
@@ -62,20 +64,20 @@ MCP 配置规则放置即可，内容都是上面那段 `mcpServers`：
 | Claude Desktop | `claude_desktop_config.json` 的 `mcpServers` |
 
 如果客户端读的是单独的 json 文件，上面整段就是文件内容，一个字都不用改。
-配好后重启客户端，工具列表里应出现 23 个，按用途分八组：
+配好后重启客户端，工具列表里应出现 24 个，按用途分八组：
 
 | 用途 | 工具 |
 |---|---|
-| 看与改源码 | `list_scripts`、`read_script`、`edit_editor`、`patch_editor` |
+| 看与改源码 | `list_scripts`、`read_script`、`edit_editor`、`patch_editor`、`save_script` |
 | 检查与运行 | `check_editor`、`validate_editor`、`run_editor`、`run_script` |
 | 会话与输出 | `get_session_output`、`list_sessions`、`stop_script`、`stop_all` |
 | 界面量测 | `inspect_ui`、`capture_ui`、`ui_pixel`、`ui_diff` —— 字段语义与判读口径见 [MCP界面量测](MCP界面量测.md) |
 | 交互验证 | `send_input` —— 把鼠标/滚轮/键盘消息注入会话窗口，验证回调用错（K32）、右键菜单挂错（K45/K46）、滚轮焦点（K29）这类「截图全是常态」的交互 bug |
 | 判定与等待 | `assert_ui`、`wait_ui` —— 让工具直接给出 `verdict=pass/fail`，不必自己读界面树判断；等窗口/列表异步就绪用 `wait_ui`。参数与判读口径见 [MCP界面量测](MCP界面量测.md) |
 | 语法查询 | `lookup_help` —— 离线查 AHK 函数签名与参数，见下文第五节 |
-| 环境情报（只读） | `check_input_target` —— 前台窗口进程与提权状态，解释「热键/输入在管理员程序里没反应」（UIPI 静默丢弃，SendInput 返回值不可信）；`list_runs` —— 回查运行历史，每次运行一条、关窗不丢，用 `ts`/`session` 定位某次 run，`logPath` 是那次的输出日志；`session_status` —— 长驻脚本的存活与资源占用（累计 CPU 秒、工作集内存、句柄、WM_NULL 判活；探针字段仅 `running` 会话携带，已结束会话只报 state/rc/fatal——pid 可能已被复用，不再挂别人的读数）。三者只读、不发送输入、不改内核，纯供 AI 自查环境 |
+| 环境情报（只读） | `check_input_target` —— 前台窗口进程与提权状态，解释「热键/输入在管理员程序里没反应」（UIPI 静默丢弃，SendInput 返回值不可信）；`list_runs` —— 回查运行历史，每次运行一条、关窗不丢，用 `ts`/`session` 定位某次 run，`logPath` 是那次的输出日志；`session_status` —— 长驻脚本的存活与资源占用（累计 CPU 秒、工作集内存、句柄、WM_NULL 判活；探针字段仅 `running` 会话携带，已结束会话仍报 session/name/state/pid/rc/fatal/probe_valid=false，但不带资源探针——pid 可能已被复用，不再挂别人的读数）。三者只读、不发送输入、不改内核，纯供 AI 自查环境 |
 
-`list_scripts` 同时列出内置「默认」工作区与已接入且启用的用户工作区中扫描到的外部脚本，外部条目的显示名带「工作区名 / 工作区内相对路径」（工作区名经统一消歧，不显示绝对路径），同名脚本仍各有独立的短期 ID。对已经存在的外部脚本，公开 MCP 可以按短期 ID 列出、读取（`read_script`）和运行（`run_script`）；读取与运行在使用 ID 对应路径前会按当前策略重新校验，已停用或移除的工作区、变成重解析点的路径、已消失的文件都会被拒绝。它不能按名称在外部目录新建、重命名或删除文件，也没有按 ID 写外部脚本的公开工具——`write_script` 不在公开 `tools/list` 里，普通 MCP 会话调用它会返回未知工具。要修改外部脚本内容，只能由用户先在编辑器里打开该文件，再用公开的编辑区工具 `edit_editor` / `patch_editor` 修改：它们只改编辑区、不直接落盘，由用户保存。内部测试用的 `write_script` 只有宿主以环境变量 `AHKDECK_ALLOW_INTERNAL_WRITE_SCRIPT=1` 启动时才开放，不属于公开接入能力；它对只命中 `policy.files` 的外部路径同样要求文件当前存在且是普通文件，文件在磁盘上被删除或改名后，重新扫描前的旧路径也不能被写成新文件。工作区停用或移除后，下一次调用会按新的范围重建清单与 ID；同一次运行内新增、删除或重排脚本不会让已有编号改指另一个脚本。
+`list_scripts` 同时列出内置「默认」工作区与已接入且启用的用户工作区中扫描到的外部脚本，外部条目的显示名带「工作区名 / 工作区内相对路径」（工作区名经统一消歧，不显示绝对路径），同名脚本仍各有独立的短期 ID。对已经存在的外部脚本，公开 MCP 可以按短期 ID 列出、读取（`read_script`）和运行（`run_script`）；读取与运行在使用 ID 对应路径前会按当前策略重新校验，已停用或移除的工作区、变成重解析点的路径、已消失的文件都会被拒绝。它不能按名称在外部目录新建、重命名或删除文件，也没有按 ID 写外部脚本的公开工具——`write_script` 不在公开 `tools/list` 里，普通 MCP 会话调用它会返回未知工具。公开 MCP 对外部脚本保持只读；需要修改时由用户用外部编辑器自行处理。公开的 `edit_editor` / `patch_editor` 只能操作受管 Scripts 的后台工作缓冲，不直接改外部文件。内部测试用的 `write_script` 只有宿主以环境变量 `AHKDECK_ALLOW_INTERNAL_WRITE_SCRIPT=1` 启动时才开放，不属于公开接入能力；它对只命中 `policy.files` 的外部路径同样要求文件当前存在且是普通文件，文件在磁盘上被删除或改名后，重新扫描前的旧路径也不能被写成新文件。工作区停用或移除后，下一次调用会按新的范围重建清单与 ID；同一次运行内新增、删除或重排脚本不会让已有编号改指另一个脚本。
 
 这份文档只讲「怎么接、怎么跑、怎么排错」。界面量测是另一份，需要核对布局时再读，
 免得每次把用不上的口径一起带进上下文。
@@ -84,14 +86,14 @@ MCP 配置规则放置即可，内容都是上面那段 `mcpServers`：
 
 ```
 用 ahkdeck 的 MCP 工具帮我写一个 AHK v2 脚本：每 5 秒在 A_ScriptDir 下追加一行时间戳。
-先写进编辑区，运行，看到报错就改，直到 rc=0。
+先写入后台工作缓冲，经 check_editor / validate_editor 检查后运行，看到报错就改，必要时用 save_script 保存，直到 rc=0。
 ```
 
-AI 的典型动作是 `edit_editor` → `run_editor` → 读 `errors[]` → 改 → 再 `run_editor`。
+AI 的典型动作是 `list_scripts` → `edit_editor` / `patch_editor` → `check_editor` → `validate_editor` → `run_editor` → 读 `errors[]` → 修改并复验；确需落盘时 `save_script` 后用 `run_script` 验证真实路径。
 
 `edit_editor` 还会回 `changed` 与 `lines_before` / `lines_after` / `first_changed_line` /
 `last_changed_line`，改完只重读变动的那几行；`get_session_output` 可用 `max_bytes`（默认 32768）
-限制读取长度，`truncated:true` 表示前面还有更早的输出没读到。要连续跟读同一个会话时，
+限制读取长度；省略 `after_offset` 时，`truncated:true` 表示更前面的尾部输出被截掉，带 `after_offset` 时表示当前游标后还有未读内容。要连续跟读同一个会话时，
 把上次返回的 `next_offset` 作为 `after_offset` 再读，只拿新增部分；返回 `rewound:true`
 表示日志被轮转或截断过（游标已从 0 重来），`log_rotated:true` 表示旧文件已存为 `.1`。
 
@@ -130,8 +132,8 @@ AI 的典型动作是 `edit_editor` → `run_editor` → 读 `errors[]` → 改 
 
 1. **`file` 是叶子名**，因为工具输出不许带盘符路径。同一次运行里出现两个同名文件才是问题
    （`#Include` 了别处的同名文件），否则按名字对得上就行。
-2. **`line` 数的是它自己那个文件**，不是编辑区的行。`script_dir=temp` 时运行的是临时副本，
-   内容和编辑区一致、行号也一致；一旦脚本 `#Include` 了别的文件，就得看 `file` 是谁。
+2. **`line` 数的是它自己那个文件**，不是后台工作缓冲的行。`script_dir=temp` 时运行的是临时副本，
+   内容和后台工作缓冲一致、行号也一致；一旦脚本 `#Include` 了别的文件，就得看 `file` 是谁。
 3. **`stack` 是「怎么到这儿」的唯一线索**。同样是第 11 行，从热键里进来和从定时器里进来
    是两种完全不同的修法。`> timer`、`> OnMessage`、`> Gui` 这类行是线程入口。
 
@@ -140,12 +142,14 @@ AI 的典型动作是 `edit_editor` → `run_editor` → 读 `errors[]` → 改 
 
 ## 四、检查与运行
 
-运行前可以先让 AI 调 `check_editor`：它只读编辑区做静态检查，能提前发现 v1 残留写法
+运行前可以先让 AI 调 `check_editor`：它做纯文本静态检查，能提前发现 v1 残留写法
 （如 `MsgBox, 123`、`%var%`）和未闭合引号，省掉一次必然失败的运行。
-想确认「语法到底能不能过」时调 `validate_editor`：它用内核自己的解析器校验编辑区，
+想确认「语法到底能不能过」时调 `validate_editor`：它用内核自己的解析器校验后台工作缓冲，
 **只解析、不执行**；有语法错时 `rc=2`，`findings` 带行号与内核原话，`ok=true` 就说明可以运行。
-只改一两行时用 `patch_editor`：`old_text` 必须唯一命中，否则整批拒绝、编辑区不变；
-`preview:true` 只回变更摘要、不落地。
+两者都可传可选 `script`：指定时先把受管脚本载入工作缓冲；检查/校验本身不改文本、不落盘。
+只改一两行时用 `patch_editor`：按 `replace` / `insert_after` / `delete` 顺序应用 1-20 项，
+`replace` / `delete` 的 `old_text` 必须唯一命中，否则整批拒绝、工作缓冲不变；
+`preview:true` 只回变更摘要，不改工作缓冲也不落盘。
 
 服务端在 `initialize` 里回带 `instructions`：上面这条「写 → 静态排查 → 内核验证 →
 运行 → 读错 → 修」的闭环由客户端直接注入模型上下文，不必写进提示词。
@@ -154,8 +158,9 @@ AI 的典型动作是 `edit_editor` → `run_editor` → 读 `errors[]` → 改 
 `next`，直接说明下一步该调哪个工具（`get_session_output`、`patch_editor`、`stop_script`）。
 
 **运行期产物只有一个根**：exe 旁的 `temp/`（m177）。`temp/logs/` 是会话 JSONL，
-`temp/work/` 是校验与 `script_dir=temp` 的试跑副本，`temp/backups/` 是内部测试分支
-`write_script`（仅宿主以环境变量显式开启时可用）覆盖前的旧版。工具结果里的路径都写相对形式（`temp/logs/...`），要给人看就把绝对路径
+`temp/work/` 是校验与 `script_dir=temp` 的试跑副本，`temp/backups/` 是公开 `save_script`
+与内部测试分支 `write_script`（仅宿主以环境变量显式开启时可用）的写前备份，`temp/deleted/`
+是列表中删除的脚本回收目录。工具结果里的路径都写相对形式（`temp/logs/...`），要给人看就把绝对路径
 拼上 exe 目录。这四类文件共用同一个保留策略：「设置 > 选项…」选永不 / 7 / 30 / 180 天，
 每次启动清一次。
 
@@ -198,14 +203,15 @@ lookup_help(query="StrSplit")
 
 ## 六、边界
 
-- **不泄露本机路径**：工具输出只给脚本 `id`（`S1`…）和文件名，不给盘符全路径；越界路径
+- **不泄露本机路径**：脚本相关输出只给脚本 `id`（`S1`…）和文件名，不给盘符全路径；
+  环境诊断工具 `check_input_target` 例外，会返回前台进程路径用于解释 UIPI；越界路径
   （`..`、非 `.ahk`、设备名等）直接拒绝。
 - **外部工作区脚本只能列出、读取和运行**：公开 MCP 对已接入且启用的外部现有脚本可按短期 ID
   列出、读取、运行，不能按名称在外部目录创建、重命名或删除文件，也没有按 ID 写外部脚本的公开工具。
-  修改外部脚本内容只能在用户打开该文件后用 `edit_editor` / `patch_editor` 改编辑区、由用户保存。
+  外部脚本内容由用户用外部编辑器自行处理；公开 MCP 不修改外部文件。
   内部测试分支 `write_script` 不在公开清单里，普通会话调用返回未知工具；仅宿主以
   `AHKDECK_ALLOW_INTERNAL_WRITE_SCRIPT=1` 启动时开放，供越界/写入回归使用，详见第一节。
-- **`--mcp-stdio` 拉起的是 deck 窗口本身**：脚本在这个进程里跑，关掉宿主脚本同步结束。
+- **`--mcp-stdio` 拉起的是 deck 窗口本身**：脚本由宿主启动的独立 AutoHotkey64.exe 子进程运行，关掉宿主时一并结束。
   它**不走单实例唤醒**——所以别在已经手开一个 AHKDeck 的情况下再让客户端拉一个，
   两个窗口会各自读写同一份 `Scripts\` 与 `settings.json`。
 - **客户端断开**（stdin 关闭）只结束端点线程，窗口照常可用；窗口关闭 = 服务结束，

@@ -13,7 +13,7 @@ param([switch]$SelfTest, [string]$Root = "")
 
 $ErrorActionPreference = "Stop"
 if ($Root -eq "") { $Root = Split-Path (Split-Path $PSScriptRoot -Parent) | Split-Path -Parent }
-$uiDir = Join-Path $Root ".main\ui"
+$uiDir = Join-Path $Root ".main\src\ui"
 
 function Load-Tree([string]$dir) {
     $files = @{}
@@ -183,5 +183,5 @@ if ($violations.Count -gt 0) {
     Write-Host ("chrome-kit: " + $violations.Count + " violation(s) - dialogs can drift from the main window again")
     exit 1
 }
-Write-Host "chrome-kit: OK (9 rules hold over .main\ui)"
+Write-Host "chrome-kit: OK (9 rules hold over .main\src\ui)"
 exit 0
