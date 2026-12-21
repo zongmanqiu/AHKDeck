@@ -1,8 +1,8 @@
-# m202: the kernel version has ONE display parameter (core/Version.h), but the
+# m202: the kernel version has ONE display parameter (src/core/Version.h), but the
 # number also lives in three places a human must keep in sync when upgrading
 # the official kernel:
-#   1. patches/AutoHotkey-v2.0.31/source/ahkversion.h  (RAW_AHK_VERSION + AHK_VERSION_N)
-#   2. build/deps.txt                                  (the pinned upstream tag)
+#   1. tools/patches/AutoHotkey-v2.0.31/source/ahkversion.h  (RAW_AHK_VERSION + AHK_VERSION_N)
+#   2. tools/build/deps.txt                                  (the pinned upstream tag)
 #   3. .build/AutoHotkey64.exe                         (PE ProductVersion)
 # A parameter that can quietly disagree with the shipped binary is worse than
 # no parameter at all, so this gate compares all four. -SelfTest builds
@@ -105,13 +105,13 @@ function Invoke-VersionCheck([string]$versionHeader, [string]$patchHeader,
     return [pscustomobject]@{ Fails = $bad; Lines = $lines; Version = $v }
 }
 
-$versionHeader = Join-Path $Root 'core\Version.h'
+$versionHeader = Join-Path $Root 'src\core\Version.h'
 # The patch archive is named after the version. Deriving it from the declared
 # parameter means an upgrade that bumps only kKernelVersion points at a
 # missing archive and fails loudly, instead of silently validating the old one.
 $declared      = Get-Declared $versionHeader
-$patchHeader   = Join-Path $Root ('patches\AutoHotkey-v' + $declared + '\source\ahkversion.h')
-$depsFile      = Join-Path $Root 'build\deps.txt'
+$patchHeader   = Join-Path $Root ('tools\patches\AutoHotkey-v' + $declared + '\source\ahkversion.h')
+$depsFile      = Join-Path $Root 'tools\build\deps.txt'
 $kernelExe     = Join-Path $BuildDir 'AutoHotkey64.exe'
 
 if ($SelfTest) {

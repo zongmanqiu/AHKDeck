@@ -16,7 +16,7 @@ param([switch]$SelfTest, [string]$Root = "")
 
 $ErrorActionPreference = "Stop"
 if ($Root -eq "") { $Root = Split-Path (Split-Path $PSScriptRoot -Parent) | Split-Path -Parent }
-$ui = Join-Path $Root ".main\ui\DeckUI.cpp"
+$ui = Join-Path $Root ".main\src\ui\DeckUI.cpp"
 
 function Get-Body([string]$text, [string]$marker, [int]$maxLines = 40) {
     $i = $text.IndexOf($marker)

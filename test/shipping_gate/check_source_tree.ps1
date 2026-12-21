@@ -7,8 +7,8 @@
 #
 # What counts as an artifact is deliberately narrow: file extensions a compiler
 # or interpreter writes, plus the directories those tools create. Hand-written
-# build scripts under .main/build/*.bat and third-party *patches* under
-# .main/patches are sources, so they are not banned. Guessing at "looks like a
+# build scripts under .main/tools/build/*.bat and third-party *patches* under
+# .main/tools/patches are sources, so they are not banned. Guessing at "looks like a
 # vendored library" would produce false reds, so it is not attempted here.
 #
 # ASCII only: PowerShell 5 on a GBK console has eaten non-ASCII bytes before.

@@ -2,7 +2,7 @@
 #
 # m190's kernel_pair compared an AHK_H DLL against a tools\ compile base. m192
 # retires both: the deck spawns <exeDir>\AutoHotkey64.exe once per session, and
-# core/ExeCompiler.cpp bundles every compiled script into a copy of that same
+# src/core/ExeCompiler.cpp bundles every compiled script into a copy of that same
 # image. This gate checks the SHIPPED LAYOUT itself:
 #   1. AHKDeck.exe + AutoHotkey64.exe exist, and the kernel is a plain EXE
 #   2. no AutoHotkey64.dll, no tools\ folder, and no other PE besides the deck

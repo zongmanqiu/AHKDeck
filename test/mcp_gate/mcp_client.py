@@ -38,6 +38,7 @@ EXPECTED_TOOLS = {
     "check_editor",
     "validate_editor",
     "patch_editor",
+    "save_script",
     "run_editor",
     "run_script",
     "get_session_output",
@@ -381,7 +382,7 @@ def probe(client: McpStdio, resident_file: Path, exe_dir: Path,
     # can only pass by really reading the kernel's message.
     cell("the error text reaches the caller", "space" in out1.lower(), out1[:180].replace("\n", " | "))
     # Rule 9 over the wire. Qoder's first real run quoted
-    # "file":"E:\\...\\.build\\.temp\\ai-editor.ahk" to the model; the JSONL on
+    # "file":"<drive>:\\...\\ai-editor.ahk" to the model; the JSONL on
     # disk keeps the kernel's wording (m010 proved it byte-for-byte), the tool
     # payload must not.
     leaks = [m.group(0) for m in re.finditer(r"[A-Za-z]:[\\/][^\"\\s]{0,60}", out1)]
@@ -391,7 +392,8 @@ def probe(client: McpStdio, resident_file: Path, exe_dir: Path,
     # accept that spelling. The bare legacy names stay legal for back-compat.
     cell("the failing file is still named",
          "AHKDeck-preview.ahk" in out1 or "mcp-autosave-probe.ahk" in out1
-         or bool(re.search(r"AHKDeck-preview-\d+\.ahk", out1)),
+         or bool(re.search(r"AHKDeck-preview-\d+\.ahk", out1))
+         or bool(re.search(r"ai-editor-\d+\.ahk", out1)),
          out1[:200].replace("\n", " | "))
     # m062: a run copy in the script's own folder means A_ScriptDir matches what
     # the user gets after saving; the tool must say which kind of copy it used.
@@ -731,7 +733,7 @@ def probe(client: McpStdio, resident_file: Path, exe_dir: Path,
     client.tool("edit_editor", {"content": args_script})
     ran, _ = client.tool("run_editor",
                          {"timeout_ms": 6000, "args": ["hello", "two words"]})
-    args_probe = Path(exe_dir) / "Scripts" / "mcp-gate-args.txt"
+    args_probe = Path(exe_dir) / "temp" / "work" / "mcp-gate-args.txt"
     got = ""
     if args_probe.exists():
         got = args_probe.read_text(encoding="utf-8", errors="replace").strip()
@@ -829,7 +831,7 @@ def probe(client: McpStdio, resident_file: Path, exe_dir: Path,
         "b := 2\n"
         'FileAppend(b "`n", A_ScriptDir "\\mcp-gate-patch.txt")\n'
     )
-    patch_probe = Path(exe_dir) / "Scripts" / "mcp-gate-patch.txt"
+    patch_probe = Path(exe_dir) / "temp" / "work" / "mcp-gate-patch.txt"
     if patch_probe.exists():
         patch_probe.unlink()
     client.tool("edit_editor", {"content": patch_base})
@@ -861,7 +863,7 @@ def probe(client: McpStdio, resident_file: Path, exe_dir: Path,
          amb_err and "唯一" in str(ambiguous.get("error", "")),
          json.dumps(ambiguous, ensure_ascii=False)[:160])
 
-    marker2 = Path(exe_dir) / "Scripts" / "mcp-gate-patch2.txt"
+    marker2 = Path(exe_dir) / "temp" / "work" / "mcp-gate-patch2.txt"
     if marker2.exists():
         marker2.unlink()
     inserted, i_err = client.tool("patch_editor", {"edits": [
@@ -875,7 +877,7 @@ def probe(client: McpStdio, resident_file: Path, exe_dir: Path,
     # check_editor reads text; validate_editor runs the kernel's /validate mode.
     # The fixture would create a file if it ever executed, so "validate ran
     # nothing" is a fact about the file, not about the tool's wording.
-    validated = Path(exe_dir) / "Scripts" / "mcp-gate-validated.txt"
+    validated = Path(exe_dir) / "temp" / "work" / "mcp-gate-validated.txt"
     if validated.exists():
         validated.unlink()
     proof = (
@@ -1131,12 +1133,11 @@ def main() -> int:
         env["AHKDECK_LOG_CAP"] = "65536"
         client = McpStdio([exe, "--mcp-stdio"], work, env=env)
         autosave_probe = probe_ahk
-        # m062: run_editor now runs from a copy in the script's own folder
-        # (real file, or Scripts\AHKDeck-preview.ahk), so A_ScriptDir is the
-        # directory the user saves into. Probes therefore land next to that
-        # copy, in Scripts, not in temp\work.
+        # m258: unnamed/unsaved headless working copies run from temp\work;
+        # previews are never written into Scripts or an external workspace.
         exe_dir = Path(exe).parent
-        probe_dir = exe_dir / "Scripts"
+        probe_dir = exe_dir / "temp" / "work"
+        probe_dir.mkdir(parents=True, exist_ok=True)
         resident = probe_dir / "mcp-gate-resident.txt"
         for stale in (resident, probe_dir / "mcp-gate.txt",
                       probe_dir / "mcp-gate-patch.txt",
@@ -1155,8 +1156,17 @@ def main() -> int:
     except Exception as exc:  # noqa: BLE001 - a gate reports, it does not traceback
         cell("probe completed", False, f"{type(exc).__name__}: {exc}")
     finally:
+        if not selftest:
+            try:
+                client.tool("stop_all", {})
+            except Exception:
+                pass
+            time.sleep(1.2)
         client.close()
-        # Two byproducts, both under <exe dir>	emp\work: the resident tick file and
+        # The resident preview's child may outlive the pipe close for a beat;
+        # let the engine Job Object finish it before removing its tick file.
+        time.sleep(0.3)
+        # Two byproducts, both under <exe dir>\temp\work: the resident tick file and
         # the file the FIXED script appends to A_ScriptDir. A gate that leaves
         # files behind is a gate that will be blamed for "the deck made a mess".
         for leftover in (resident, Path(exe_dir) / "Scripts" / "mcp-gate.txt",
@@ -1166,11 +1176,18 @@ def main() -> int:
                          Path(exe_dir) / "Scripts" / "mcp-gate-validated.txt",
                          Path(exe_dir) / "Scripts" / "AHKDeck-preview.ahk",
                          Path(exe_dir) / "temp" / "work" / "validate-editor.ahk"):
-            for _attempt in range(20):
+            for _attempt in range(100):
                 try:
                     if leftover.exists():
                         leftover.unlink()
-                    break
+                    # A resident preview child may still flush one last tick
+                    # after its parent pipe closes; only accept a file that
+                    # stays absent after a short settle.
+                    # The resident probe ticks every 200 ms; one second covers
+                    # several ticks even when process teardown is delayed.
+                    time.sleep(2.0)
+                    if not leftover.exists():
+                        break
                 except OSError:
                     time.sleep(0.1)
         # m082: the autosave probe lives in the shipped Scripts folder and must
