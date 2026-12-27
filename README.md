@@ -1,10 +1,11 @@
 # AHKDeck
 
-**[⬇️ 下载 0.9.2 (Gitee)](https://gitee.com/qiuzongman/AHKDeck/releases/download/0.9.2/AHKDeck_0.9.2.zip)**
-｜ **[⬇️ 下载 0.9.2 (GitHub)](https://github.com/zongmanqiu/AHKDeck/releases/download/0.9.2/AHKDeck_0.9.2.zip)**
+**⬇️ 下载 0.9.2:** [Gitee](https://gitee.com/qiuzongman/AHKDeck/releases/download/0.9.2/AHKDeck_0.9.2.zip)
+ | [GitHub](https://github.com/zongmanqiu/AHKDeck/releases/download/0.9.2/AHKDeck_0.9.2.zip)
 
-> AHKDeck: [Gitee](https://gitee.com/qiuzongman/AHKDeck) ｜ [GitHub](https://github.com/zongmanqiu/AHKDeck)
-> 脚本仓库: [Gitee](https://gitee.com/qiuzongman/ahk-v2-scripts) ｜ [GitHub](https://github.com/zongmanqiu/ahk-v2-scripts)
+> AHKDeck: [Gitee](https://gitee.com/qiuzongman/AHKDeck) | [GitHub](https://github.com/zongmanqiu/AHKDeck)
+
+> 脚本仓库: [Gitee](https://gitee.com/qiuzongman/ahk-v2-scripts) | [GitHub](https://github.com/zongmanqiu/ahk-v2-scripts)
 
 ## 定位
 
