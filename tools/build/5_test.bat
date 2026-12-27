@@ -37,21 +37,20 @@ REM ---- gate: Fl_Choice items must be separated by '|', never by a newline ----
 REM add("A\nB") is ONE item: value() cannot reach the rest, the callback reports
 REM -1 and the box draws the middle line of the single label - so the widget looks
 REM alive and is not. Neither the compiler nor a runtime gate notices.
-REM ---- gate: the console must stay writable without an open file (m067) ----
-REM Four filters used to hide it: Append() required mEditPath, the receipts and
-REM records required a matching owner, StartPath only claimed it for the open file.
-REM A one-shot run from the list then printed nothing at all while every test
-REM stayed green - only a text gate can keep that shape from coming back.
-echo   checking console ownership rules (m067)...
-powershell -NoProfile -ExecutionPolicy Bypass -File "%MAIN_DIR%\test\ui_gate\check_console_owner.ps1" -SelfTest
+REM ---- gate: row menu must expose a visible session-log entry (m260) --------
+REM m258 removed the visible console, so Append() is dead (mShowEditor=false).
+REM The row menu is now the only in-app path to a script's kernel errors:
+REM it must call OpenSessionLog() and its no-log hint must use ShowInfoDialog.
+echo   checking visible session-log entry (m260)...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%MAIN_DIR%\test\ui_gate\check_session_log_entry.ps1" -SelfTest
 if !ERRORLEVEL! neq 0 (
-    echo   [ERROR] the console-owner gate cannot catch its own bad sample
+    echo   [ERROR] the session-log-entry gate cannot catch its own bad sample
     if not "!AHKDECK_CHAINED!"=="1" pause
     exit /b 1
 )
-powershell -NoProfile -ExecutionPolicy Bypass -File "%MAIN_DIR%\test\ui_gate\check_console_owner.ps1" -Root "%PROJECT_ROOT%"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%MAIN_DIR%\test\ui_gate\check_session_log_entry.ps1" -Root "%PROJECT_ROOT%"
 if !ERRORLEVEL! neq 0 (
-    echo   [ERROR] the console can go silent again - see the rules above
+    echo   [ERROR] the row-menu log entry or its visible hint is missing
     if not "!AHKDECK_CHAINED!"=="1" pause
     exit /b 1
 )

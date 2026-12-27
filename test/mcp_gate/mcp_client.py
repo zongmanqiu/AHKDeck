@@ -1172,6 +1172,11 @@ def main() -> int:
         for leftover in (resident, Path(exe_dir) / "Scripts" / "mcp-gate.txt",
                          Path(exe_dir) / "Scripts" / "mcp-gate-patch.txt",
                          Path(exe_dir) / "Scripts" / "mcp-gate-patch2.txt",
+                         # m260: unsaved WorkingCopy previews run from temp\work,
+                         # so A_ScriptDir\mcp-gate-*.txt lands there too.
+                         Path(exe_dir) / "temp" / "work" / "mcp-gate.txt",
+                         Path(exe_dir) / "temp" / "work" / "mcp-gate-patch.txt",
+                         Path(exe_dir) / "temp" / "work" / "mcp-gate-patch2.txt",
                          Path(exe_dir) / "Scripts" / "mcp-gate-args.txt",
                          Path(exe_dir) / "Scripts" / "mcp-gate-validated.txt",
                          Path(exe_dir) / "Scripts" / "AHKDeck-preview.ahk",

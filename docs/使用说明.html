@@ -119,7 +119,7 @@
   </ul>
   <h3>运行与诊断</h3>
   <ul>
-    <li>没有内置编辑器和控制台；报错由 MCP 的 <code>errors[]</code> 结构化返回，完整日志在 <span class="path">temp\logs\</span>。</li>
+    <li>没有内置编辑器和控制台；脚本右键「查看运行日志」可用记事本查看本次会话的输出与内核报错，报错也由 MCP 的 <code>errors[]</code> 结构化返回，完整日志在 <span class="path">temp\logs\</span>。</li>
     <li>报错带<strong>行号、那一行原文、调用函数与调用链</strong>，不用再对着弹窗猜。</li>
     <li>各会话日志写在 <span class="path">temp\logs\</span>。</li>
   </ul>
@@ -144,7 +144,7 @@
   <ul>
     <li><strong>自动分组：</strong>工作区根目录直属的 <span class="path">.ahk</span> 归「未分组」；一级子文件夹直属至少一个 <span class="path">.ahk</span> 时自动成为分组。没有直属脚本的日志、缓存、运行产物目录和普通空目录自动忽略；隐藏/系统/链接目录以及根目录脚本的同名附件目录不算分组。更深子目录不会继续成为分组。</li>
     <li><strong>新建与登记：</strong>「新建分组…」在所有工作区都会创建一个真实一级文件夹并登记；空列表右键可新建分组目录；脚本移动交给资源管理器。登记过的空分组保留并显示 <code>(0/0)</code>；自动分组在最后一个直属脚本移走后自动消失。同名普通文件夹若已存在但此前因无直属脚本未登记而被忽略，会直接登记复用；不是普通文件夹（如重解析点）仍拒绝。脚本名与分组名都不能包含 <code>=</code>（无法写入快捷键配置）；根脚本与一级分组文件夹同名会互相遮蔽（脚本的同名目录会被当作附件目录），新建分组与旧虚拟分组启动迁移仍会拒绝这类操作；应用内移动、重命名入口已移除，请在资源管理器中整理脚本、附件与分组。旧版「默认」虚拟分组只在首次启动时迁移一次：旧分组名先经目录名校验，非法名称（如 <code>..</code>、含斜线、<code>=</code> 或非法字符）不创建目录、不移动文件，原脚本留在根目录且不再重试；只迁移根目录直属的普通 <code>.ahk</code> 文件（不跟随链接/联接等重解析点），同名冲突保留在根目录且不覆盖；旧分组的折叠状态带入新分组，迁移完成后清空旧分组表。</li>
-    <li><strong>统一的脚本右键菜单：</strong>运行/停止、重启、用记事本打开、编译为 EXE、信息、打开所在文件夹在所有工作区一致；脚本整理请用资源管理器。分组折叠状态按「工作区＋分组（含未分组）」记在 <code>settings.json</code> 的 <code>workspaces.foldStates</code>，切换工作区、手动刷新或重启后都保持；搜索、组头运行/停止和资源合计规则不变。</li>
+    <li><strong>统一的脚本右键菜单：</strong>运行/停止、重启、用记事本打开、编译为 EXE、信息、打开所在文件夹、查看运行日志在所有工作区一致；脚本整理请用资源管理器。「查看运行日志」用记事本打开该脚本本次会话的输出与内核报错，没有日志时会弹窗说明。分组折叠状态按「工作区＋分组（含未分组）」记在 <code>settings.json</code> 的 <code>workspaces.foldStates</code>，切换工作区、手动刷新或重启后都保持；搜索、组头运行/停止和资源合计规则不变。</li>
     <li><strong>移动脚本：</strong>宿主不提供移动入口；请在资源管理器中移动脚本及同名附件文件夹，宿主会在刷新时反映磁盘变化。</li>
     <li><strong>重命名与删除：</strong>宿主不提供重命名与删除入口；请在资源管理器中操作。下载/升级覆盖时旧包可进入 <span class="path">temp\deleted\</span>。</li>
     <li><strong>删除分组：</strong>请在资源管理器中整理真实文件夹；宿主只读扫描，不会删除目录或脚本。</li>
@@ -161,7 +161,7 @@
     <li>解压后双击 <span class="path">AHKDeck.exe</span>。第一次运行会建好 <span class="path">Scripts\</span> 和 <span class="path">temp\</span>。</li>
     <li>点「脚本 &gt; 获取脚本…」下载一个官方脚本，或者把自己的 <span class="path">.ahk</span> 复制进 <span class="path">Scripts\</span>。</li>
     <li>在列表里选中它，点「运行」。有托盘菜单的脚本，菜单会出现在工作台托盘图标的「运行中」子菜单里。</li>
-    <li>改脚本请用外部编辑器；AI 也可经 MCP 后台工作缓冲修改并显式保存。报错看 MCP 的 <code>errors[]</code>，完整日志在 <span class="path">temp\logs\</span>。</li>
+    <li>改脚本请用外部编辑器；AI 也可经 MCP 后台工作缓冲修改并显式保存。报错可点脚本右键「查看运行日志」，或让 AI 看 MCP 的 <code>errors[]</code>；完整日志在 <span class="path">temp\logs\</span>。</li>
   </ol>
   <p>命令行也支持一些常用操作：</p>
   <table>
@@ -315,7 +315,7 @@
   <h3>下载的脚本装到哪里？</h3>
   <p>程序旁的 <span class="path">Scripts\</span>。脚本自己产生的文件则放在 <span class="path">Scripts\&lt;脚本名&gt;\</span>。</p>
   <h3>脚本报错只有一行文字怎么办？</h3>
-  <p>让 AI 从 MCP 的 <code>errors[]</code> 看行号、出错原文、函数名和调用链；完整日志在 <span class="path">temp\logs\</span>。</p>
+  <p>在脚本行右键点「查看运行日志」，用记事本打开本次会话的输出与内核报错；让 AI 看时可从 MCP 的 <code>errors[]</code> 读行号、出错原文、函数名和调用链，完整日志在 <span class="path">temp\logs\</span>。</p>
   <h3>能离线用吗？</h3>
   <p>可以。运行、用外部编辑器编辑、编译都不联网；只有「刷新」脚本列表、下载脚本、检查更新时才需要网络。</p>
   <h3>官方脚本能独立运行吗？</h3>

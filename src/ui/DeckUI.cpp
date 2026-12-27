@@ -4731,7 +4731,7 @@ DeckWindow::DeckWindow(Engine &aEngine)
 	// shows the key that is actually in force.
 	ApplyMenuShortcuts();
 	RefreshList();
-	Append("[ui] 双击行＝启/停切换；右键行＝运行/停止、重启、记事本、编译、信息、打开所在文件夹。");
+	Append("[ui] 双击行＝启/停切换；右键行＝运行/停止、重启、记事本、编译、信息、打开所在文件夹、查看运行日志。");
 	SyncViewMenu();
 	ApplyWidgetTheme();
 	ApplyView();
@@ -5509,15 +5509,20 @@ void DeckWindow::OpenSessionLog(int aIndex)
 		return;
 	const ScriptRow &row = mScripts[(size_t)aIndex];
 	Session session;
+	// m258 后 Append() 因 mShowEditor=false 直接返回，提示必须走可见信息框。
 	if (!row.session || !mEngine.GetSession(row.session, session) || session.logPath.empty())
 	{
-		Append("[ui] " + row.name + " 还没有运行日志");
+		InfoGroup group;
+		group.push_back({ "原因", row.name + " 还没有运行日志", true, false });
+		ShowInfoDialog("查看运行日志", std::vector<InfoGroup>{ group }, mRoundedCorners, mWindowShadow);
 		return;
 	}
 	const std::wstring root = mEngine.LogRoot();
 	if (root.empty())
 	{
-		Append("[ui] 日志目录尚未建立（引擎未加载）");
+		InfoGroup group;
+		group.push_back({ "原因", "日志目录尚未建立（引擎未加载）", true, false });
+		ShowInfoDialog("查看运行日志", std::vector<InfoGroup>{ group }, mRoundedCorners, mWindowShadow);
 		return;
 	}
 	std::string file = session.logPath;
@@ -9326,8 +9331,8 @@ void DeckWindow::ShowContextMenu(int aIndex)
 	const bool running = IsRunning(row);
 	mContextLabels.clear();
 	mContextItems.clear();
-	mContextLabels.reserve(6);
-	mContextItems.reserve(7);
+	mContextLabels.reserve(7);
+	mContextItems.reserve(8);
 	auto add = [this](const char *aLabel, int aId) {
 		mContextLabels.push_back(aLabel);
 		Fl_Menu_Item item = { mContextLabels.back().c_str(), 0, nullptr, (void *)(intptr_t)aId, 0 };
@@ -9339,6 +9344,7 @@ void DeckWindow::ShowContextMenu(int aIndex)
 	add("编译为 EXE", 7);
 	add("信息", 6);
 	add("打开所在文件夹", 9);
+	add("查看运行日志", 10);
 	const Fl_Menu_Item end = { nullptr };
 	mContextItems.push_back(end);
 	const Fl_Menu_Item *picked = mContextItems.data()[0].popup(
@@ -9372,6 +9378,9 @@ void DeckWindow::ShowContextMenu(int aIndex)
 		break;
 	case 9:
 		ShellExecuteW(nullptr, L"open", ParentDirOf(mScripts[(size_t)aIndex].path).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+		break;
+	case 10:
+		OpenSessionLog(aIndex);
 		break;
 	default:
 		break;

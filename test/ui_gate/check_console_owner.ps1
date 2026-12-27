@@ -1,6 +1,11 @@
 # check_console_owner.ps1 - text gate for the console's ownership rule (m067 ->
 # m076), the shape of one run receipt (m075) and the row light (m068).
 # ----------------------------------------------------------------------------
+# OBSOLETE since m258/0.9.0: the visible editor and console were removed,
+# mShowEditor is always false and Append() returns immediately. This gate is
+# no longer wired into 5_test.bat (m260 replaced it with
+# check_session_log_entry.ps1); kept only as historical reference.
+# ----------------------------------------------------------------------------
 # m067: four separate filters used to hide the console, so a one-shot script
 # printed nothing at all while every compile and ctest stayed green.
 # m076 REVERSES part of that answer on the user's instruction: the console is the
