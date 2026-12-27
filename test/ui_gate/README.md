@@ -16,7 +16,7 @@
 | `check_choice_labels.ps1` | 文本门禁：`Fl_Choice::add()` 的分隔符必须是 `\|`（用 `\n` 只会得到一个项）。带 `-SelfTest`；扫不到 `add()` 调用即判失败 |
 | `check_empty_state.ps1` | **m125/m254 空列表提示**：文本门禁——`ScriptBrowser::draw` 必须在 `size() == 0` 时调 `DrawEmptyHint(mOwner->ShowNoScriptsHint())`（判据是活动工作区脚本数＋筛选状态，不是全局总数或 `size()`）、两句文案（`还没有脚本` / `没有匹配的脚本`）都在、`ScanScripts` 扫描前建 `Scripts\`。带 `-SelfTest` |
 | `check_plain_function_keys.ps1` | **m258 无裸键兜底门禁**：文本门禁，限定扫 `DeckWindow::handle` 到 `DeckWindow::resize` 之前，断言其中没有任何 `FL_F+n` 裸功能键兜底；`-SelfTest` 用无兜底好样本与含裸 F2/F6 的坏样本反证门禁会变红 |
-| `check_session_log_entry.ps1` | **m260 会话日志入口门禁**：文本门禁——行右键必须含 id 10 与 `OpenSessionLog(aIndex)`，`OpenSessionLog()` 里不得写进已失效的 `Append()`、无日志提示必须走 `ShowInfoDialog()`；`-SelfTest` 反证缺入口与死路提示都会变红。取代 m258 后失效的 `check_console_owner.ps1`（仅留档） |
+| `check_session_log_entry.ps1` | **m260/m261 会话日志入口门禁**：文本门禁——行右键必须含 id 10 与 `OpenSessionLog(aIndex)`，`OpenSessionLog()` 里不得写进已失效的 `Append()`、无日志提示必须走 `ShowInfoDialog()`；`ScriptBrowser::handle` 必须在 `LastRunFailed()` + `GutterCellRect()` 命中的 gutter 上给出 `Fl_Tooltip` 提示并 `exit` 清除；`-SelfTest` 反证缺入口、死路提示与缺 tooltip 都会变红。取代 m258 后失效的 `check_console_owner.ps1`（仅留档） |
 
 `smoke_workbench.ps1` 还会用产品自己的「复制」按钮把控制台读回来（`Get-DeckConsole`），
 这样判断依据是 deck 说了什么，而不是我猜它做了什么；剪贴板属于用户，读之前先存、读完还原。

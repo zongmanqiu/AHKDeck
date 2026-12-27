@@ -1,7 +1,7 @@
 # AHKDeck
 
-**[⬇️ 下载 0.9.1 (Gitee)](https://gitee.com/qiuzongman/AHKDeck/releases/download/0.9.1/AHKDeck_0.9.1.zip)**
-｜ **[⬇️ 下载 0.9.1 (GitHub)](https://github.com/zongmanqiu/AHKDeck/releases/download/0.9.1/AHKDeck_0.9.1.zip)**
+**[⬇️ 下载 0.9.2 (Gitee)](https://gitee.com/qiuzongman/AHKDeck/releases/download/0.9.2/AHKDeck_0.9.2.zip)**
+｜ **[⬇️ 下载 0.9.2 (GitHub)](https://github.com/zongmanqiu/AHKDeck/releases/download/0.9.2/AHKDeck_0.9.2.zip)**
 
 > AHKDeck: [Gitee](https://gitee.com/qiuzongman/AHKDeck) ｜ [GitHub](https://github.com/zongmanqiu/AHKDeck)
 > 脚本仓库: [Gitee](https://gitee.com/qiuzongman/ahk-v2-scripts) ｜ [GitHub](https://github.com/zongmanqiu/ahk-v2-scripts)
@@ -30,7 +30,7 @@
 - **设置**：仅「选项…」「快捷键…」，两项紧邻、无分隔线；界面不提供打开临时文件夹或配置文件的入口。
 - **帮助**：使用说明、关于、检查更新。
 
-脚本右键只保留运行/停止、重启、用记事本打开、编译为 EXE、信息、打开所在文件夹、查看运行日志；分组右键只保留整组运行/停止、展开/收起、打开工作区文件夹。没有「文件」「编辑」菜单，没有内置编辑器/控制台/查找替换/自动保存，也没有右键移动、重命名、删除或重复的快捷键菜单项。
+脚本右键只保留运行/停止、重启、用记事本打开、编译为 EXE、信息、打开所在文件夹、查看运行日志；上次运行失败的行首红色标记处悬停，会提示右键「查看运行日志」看原因。分组右键只保留整组运行/停止、展开/收起、打开工作区文件夹。没有「文件」「编辑」菜单，没有内置编辑器/控制台/查找替换/自动保存，也没有右键移动、重命名、删除或重复的快捷键菜单项。
 
 ## MCP 工作流程
 

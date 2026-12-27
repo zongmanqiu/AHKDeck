@@ -69,7 +69,7 @@ full.bat                 :: 一键全链路
 
 ## 测试范围
 
-[5_test.bat](5_test.bat) 先检查 AHK_H 专有名称（历史静态名单：官方内核没有这些内置名，防止脚本再用到）、行右键「查看运行日志」可见入口（m260）、下拉项分隔、窗口装饰约束、空列表提示，以及 `DeckWindow::handle` 不含裸功能键兜底（m258）；
+[5_test.bat](5_test.bat) 先检查 AHK_H 专有名称（历史静态名单：官方内核没有这些内置名，防止脚本再用到）、行右键「查看运行日志」可见入口与失败行 gutter 提示（m260/m261）、下拉项分隔、窗口装饰约束、空列表提示，以及 `DeckWindow::handle` 不含裸功能键兜底（m258）；
 再运行 `ctest -V --output-on-failure -LE gui`，输出落到 `.temp/cmake_build/gate_ctest_verbose.log`。
 **m195 的跳过审计**：`shipping_gate/gate_no_skip.ps1` 先跑 `-SelfTest`（坏样本必须判红、好样本必须判绿、空日志必须判红），
 再扫描真实日志里的 `AHKDECK_SKIP:` 标记——条件分支被跳过即判失败，绿色 ctest 摘要不再等于通过；

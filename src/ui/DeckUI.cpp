@@ -2316,6 +2316,38 @@ public:
 				mHoverHotkeyLine = hoverLine;
 				redraw();
 			}
+			// m261: the 2px red failure strip (m077) is too thin to hover
+			// reliably, so the 24px gutter carries a non-modal hint pointing
+			// to the row's "查看运行日志" entry. Fl_Tooltip borrows the pointer
+			// to mFailHint, so the text lives in a stable member.
+			bool showFailHint = false;
+			if (hoverLine > 0 && !mOwner->IsGroupLine(hoverLine))
+			{
+				int bx = 0, by = 0, bw = 0, bh = 0;
+				bbox(bx, by, bw, bh);
+				int gx = 0, gw = 0;
+				mOwner->GutterCellRect(bx, gx, gw);
+				showFailHint = Fl::event_x() >= gx && Fl::event_x() < gx + gw
+					&& mOwner->LastRunFailed(mOwner->IndexOfLine(hoverLine));
+			}
+			if (showFailHint && Fl_Tooltip::enabled())
+			{
+				if (!mFailHintShown)
+				{
+					int bx = 0, by = 0, bw = 0, bh = 0;
+					bbox(bx, by, bw, bh);
+					int gx = 0, gw = 0;
+					mOwner->GutterCellRect(bx, gx, gw);
+					mFailHint = "上次运行失败 · 右键「查看运行日志」看原因";
+					Fl_Tooltip::enter_area(this, gx, 0, gw, h(), mFailHint.c_str());
+				}
+				mFailHintShown = true;
+			}
+			else if (mFailHintShown)
+			{
+				Fl_Tooltip::exit(this);
+				mFailHintShown = false;
+			}
 			return 1;
 		}
 		if (mRecordLine > 0)
@@ -2857,7 +2889,9 @@ private:
 	int mHotkeyHit = 0; // line whose hotkey button is being pressed
 	int mRecordLine = 0;      // line recording a new combo (m032)
 	int mHoverHotkeyLine = 0; // line whose hotkey cell is under the mouse (m042)
+	bool mFailHintShown = false; // gutter failure hint currently showing (m261)
 	int mFocusLine = 0;       // line whose name is focused (m037 local selection)
+	std::string mFailHint;    // stable tooltip text for the failed-row gutter (m261)
 	std::string mRecordText;  // the combo captured so far
 	ULONGLONG mLastTick = 0;
 	int mLastX = 0;

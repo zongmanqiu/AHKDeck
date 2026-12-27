@@ -1,7 +1,7 @@
 {
-  "version": "0.9.1",
+  "version": "0.9.2",
   "published": "2026-12-27",
-  "notes": "**补回界面里的报错查看入口，并同步最新官方脚本清单。**\n\n### 查看运行日志\n- 脚本右键新增「查看运行日志」，用记事本打开该脚本本次会话的输出与内核报错；脚本还没有运行日志时弹窗说明，不再静默无提示。不恢复内置编辑器或控制台，纯管理器界面与快捷键规则不变。\n- 随包官方脚本清单同步到最新：软件卸载 1.0.23、文件哈希 1.2.2、打开方式清理 1.6.3、双击防抖 1.2.2、右键菜单整理 1.8.2（输入框浅蓝厚边修复）。",
-  "url_gitee": "https://gitee.com/qiuzongman/AHKDeck/releases/download/0.9.1/AHKDeck_0.9.1.zip",
-  "url_github": "https://github.com/zongmanqiu/AHKDeck/releases/download/0.9.1/AHKDeck_0.9.1.zip"
+  "notes": "**让失败脚本的报错入口一眼可寻。**\n\n### 失败提示\n- 上次运行失败的脚本，把鼠标停在行首红色标记所在的窄条上，会提示「上次运行失败 · 右键「查看运行日志」看原因」；不再弹打断式的提示框，也不恢复内置控制台。",
+  "url_gitee": "https://gitee.com/qiuzongman/AHKDeck/releases/download/0.9.2/AHKDeck_0.9.2.zip",
+  "url_github": "https://github.com/zongmanqiu/AHKDeck/releases/download/0.9.2/AHKDeck_0.9.2.zip"
 }

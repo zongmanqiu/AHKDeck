@@ -1,6 +1,6 @@
-# check_session_log_entry.ps1 - m260: the row menu must expose a visible
-# session-log entry, and the no-log hint must not be written into Append(),
-# which is dead since m258 (mShowEditor=false).
+# check_session_log_entry.ps1 - m260/m261: the row menu must expose a visible
+# session-log entry, the no-log hint must not be written into Append() (dead
+# since m258), and the failed-row gutter must show a tooltip pointing at it.
 #
 # Usage: powershell -File check_session_log_entry.ps1 [-Root <dir>] [-SelfTest]
 
@@ -38,6 +38,25 @@ function Find-Violations([string]$text) {
     if ($fn -notmatch 'ShowInfoDialog\s*\(') {
         $hits += 'OpenSessionLog has no visible dialog for the no-log hint'
     }
+    $sbStart = $text.IndexOf('class ScriptBrowser : public Fl_Browser')
+    $sbEnd = $text.IndexOf('void item_draw(void *item', $sbStart)
+    if ($sbStart -lt 0 -or $sbEnd -lt $sbStart) {
+        $hits += 'ScriptBrowser::handle body not found'
+    } else {
+        $sb = $text.Substring($sbStart, $sbEnd - $sbStart)
+        if ($sb -notmatch 'LastRunFailed\s*\(') {
+            $hits += 'failed-row gutter hint is not gated on LastRunFailed()'
+        }
+        if ($sb -notmatch 'GutterCellRect\s*\(') {
+            $hits += 'failed-row gutter hint does not hit-test the gutter'
+        }
+        if ($sb -notmatch 'Fl_Tooltip::enter_area\s*\(' -or $sb -notmatch 'mFailHint\s*=') {
+            $hits += 'failed-row gutter has no Fl_Tooltip hint'
+        }
+        if ($sb -notmatch 'Fl_Tooltip::exit\s*\(') {
+            $hits += 'failed-row gutter hint never clears on leave'
+        }
+    }
     return $hits
 }
 
@@ -55,6 +74,42 @@ void DeckWindow::OpenSessionLog(int aIndex)
 	ShellExecuteW(nullptr, L"open", L"notepad.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
 }
 void DeckWindow::AppendRecord(const ErrorRecord &aRecord) {}
+class ScriptBrowser : public Fl_Browser
+{
+	int handle(int aEvent) override
+	{
+		if (mOwner->LastRunFailed(mOwner->IndexOfLine(hoverLine))) {
+			int bx = 0, by = 0, bw = 0, bh = 0;
+			bbox(bx, by, bw, bh);
+			int gx = 0, gw = 0;
+			mOwner->GutterCellRect(bx, gx, gw);
+			mFailHint = "session log hint";
+			Fl_Tooltip::enter_area(this, gx, 0, gw, h(), mFailHint.c_str());
+		} else {
+			Fl_Tooltip::exit(this);
+		}
+		return 1;
+	}
+	void item_draw(void *item, int X, int Y, int W, int H) const override {}
+};
+'@
+    $badNoHint = @'
+void DeckWindow::ShowContextMenu(int aIndex)
+{
+	add("Session Log", 10);
+	case 10: OpenSessionLog(aIndex); break;
+}
+void DeckWindow::ShowGroupContextMenu(int aGroup) {}
+void DeckWindow::OpenSessionLog(int aIndex)
+{
+	ShowInfoDialog("Session Log", groups, mRoundedCorners, mWindowShadow);
+}
+void DeckWindow::AppendRecord(const ErrorRecord &aRecord) {}
+class ScriptBrowser : public Fl_Browser
+{
+	int handle(int aEvent) override { return 1; }
+	void item_draw(void *item, int X, int Y, int W, int H) const override {}
+};
 '@
     $badDeadHint = @'
 void DeckWindow::ShowContextMenu(int aIndex)
@@ -68,6 +123,24 @@ void DeckWindow::OpenSessionLog(int aIndex)
 	Append("[ui] no session log yet");
 }
 void DeckWindow::AppendRecord(const ErrorRecord &aRecord) {}
+class ScriptBrowser : public Fl_Browser
+{
+	int handle(int aEvent) override
+	{
+		if (mOwner->LastRunFailed(mOwner->IndexOfLine(hoverLine))) {
+			int bx = 0, by = 0, bw = 0, bh = 0;
+			bbox(bx, by, bw, bh);
+			int gx = 0, gw = 0;
+			mOwner->GutterCellRect(bx, gx, gw);
+			mFailHint = "session log hint";
+			Fl_Tooltip::enter_area(this, gx, 0, gw, h(), mFailHint.c_str());
+		} else {
+			Fl_Tooltip::exit(this);
+		}
+		return 1;
+	}
+	void item_draw(void *item, int X, int Y, int W, int H) const override {}
+};
 '@
     $badNoEntry = @'
 void DeckWindow::ShowContextMenu(int aIndex)
@@ -80,6 +153,24 @@ void DeckWindow::OpenSessionLog(int aIndex)
 	ShowInfoDialog("Session Log", groups, mRoundedCorners, mWindowShadow);
 }
 void DeckWindow::AppendRecord(const ErrorRecord &aRecord) {}
+class ScriptBrowser : public Fl_Browser
+{
+	int handle(int aEvent) override
+	{
+		if (mOwner->LastRunFailed(mOwner->IndexOfLine(hoverLine))) {
+			int bx = 0, by = 0, bw = 0, bh = 0;
+			bbox(bx, by, bw, bh);
+			int gx = 0, gw = 0;
+			mOwner->GutterCellRect(bx, gx, gw);
+			mFailHint = "session log hint";
+			Fl_Tooltip::enter_area(this, gx, 0, gw, h(), mFailHint.c_str());
+		} else {
+			Fl_Tooltip::exit(this);
+		}
+		return 1;
+	}
+	void item_draw(void *item, int X, int Y, int W, int H) const override {}
+};
 '@
     if (@(Find-Violations $good).Count -ne 0) {
         Write-Output "selftest: the healthy sample was flagged"
@@ -93,7 +184,11 @@ void DeckWindow::AppendRecord(const ErrorRecord &aRecord) {}
         Write-Output "selftest: missing row-menu entry was NOT caught"
         exit 1
     }
-    Write-Output "selftest: healthy sample clean; dead hint and missing entry caught"
+    if (@(Find-Violations $badNoHint).Count -lt 1) {
+        Write-Output "selftest: missing gutter failure tooltip was NOT caught"
+        exit 1
+    }
+    Write-Output "selftest: healthy sample clean; dead hint, missing entry and missing tooltip caught"
     exit 0
 }
 
@@ -112,5 +207,5 @@ if ($violations.Count -gt 0) {
     Write-Output ("session-log-entry: " + $violations.Count + " violation(s)")
     exit 1
 }
-Write-Output "session-log-entry: OK (visible row-menu log entry, no dead Append hint)"
+Write-Output "session-log-entry: OK (visible row-menu log entry, gutter failure tooltip, no dead Append hint)"
 exit 0
